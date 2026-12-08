@@ -1,0 +1,15 @@
+{
+  "name": "typst-web-extras",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension that adds extra features to the Typst web app",
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/vendor-typstyle.mjs",
+    "postinstall": "node scripts/vendor-typstyle.mjs",
+    "zip": "node scripts/zip.mjs"
+  },
+  "dependencies": {
+    "@typstyle/typstyle-wasm-bundler": "^0.15.4"
+  }
+}

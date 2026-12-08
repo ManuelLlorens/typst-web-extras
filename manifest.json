@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Typst Web Extras",
+  "short_name": "TypstExtras",
+  "version": "0.1.0",
+  "description": "Mejoras para el editor web de Typst (typst.app): formateo de código con typstyle y más.",
+  "minimum_chrome_version": "111",
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://typst.app/*"],
+      "js": ["src/content/bridge.js"],
+      "run_at": "document_start",
+      "world": "ISOLATED"
+    },
+    {
+      "matches": ["https://typst.app/*"],
+      "js": ["src/main/typst-ui.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
