@@ -5,7 +5,7 @@
 (() => {
   const REQ = "typstext:request";
   const RES = "typstext:response";
-  const ALLOWED_OPS = new Set(["format"]);
+  const ALLOWED_OPS = new Set(["format", "checkPackages"]);
 
   document.addEventListener(REQ, async (ev) => {
     let id;
