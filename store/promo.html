@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 100vw; height: 100vh; overflow: hidden; }
+  body {
+    background: radial-gradient(60% 80% at 100% 58%, rgba(64,181,162,.9), rgba(64,181,162,0)), linear-gradient(45deg, #4294bb 0%, #2eaab2 50%, #22b6bd 100%);
+    display: flex; align-items: center; justify-content: center; gap: 7vw;
+  }
+  .icon { height: 62vh; filter: drop-shadow(0 1.5vh 3vh rgba(0,0,0,.25)); }
+  .menu {
+    background: #24242c; border-radius: 2.4vh; padding: 3vh 0; width: 36vh;
+    box-shadow: 0 2vh 5vh rgba(0,0,0,.35);
+  }
+  .item { display: flex; align-items: center; gap: 2vh; padding: 2.1vh 3.5vh; }
+  .bar { height: 2.4vh; border-radius: 1.2vh; background: #5d5d6b; }
+  .key { margin-left: auto; height: 2vh; width: 7vh; border-radius: 1vh; background: #3b3b46; }
+  .sep { height: 1px; background: #3a3a46; margin: 1.5vh 0; }
+  .ours .bar { background: #e8e8ee; }
+  .ours.sel { background: #2f3a55; }
+  .dot { width: 1.6vh; height: 1.6vh; border-radius: 50%; background: #4f8ef7; flex: none; }
+  .wide .menu { width: 30vh; }
+</style>
+</head>
+<body>
+  <img class="icon" src="icon.svg" alt="">
+  <div class="menu">
+    <div class="item"><div class="bar" style="width:12vh"></div><div class="key"></div></div>
+    <div class="item"><div class="bar" style="width:9vh"></div><div class="key"></div></div>
+    <div class="item"><div class="bar" style="width:15vh"></div><div class="key"></div></div>
+    <div class="sep"></div>
+    <div class="item ours sel"><div class="bar" style="width:10vh"></div><div class="dot"></div><div class="key"></div></div>
+    <div class="item ours"><div class="bar" style="width:17vh"></div><div class="dot"></div></div>
+  </div>
+</body>
+</html>

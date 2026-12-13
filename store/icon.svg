@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <!-- Typst-like gradient: blue bottom-left to cyan top-right, green glow on the right -->
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#4294bb"/>
+      <stop offset="0.5" stop-color="#2eaab2"/>
+      <stop offset="1" stop-color="#22b6bd"/>
+    </linearGradient>
+    <radialGradient id="bg-glow" cx="1" cy="0.58" r="0.5">
+      <stop offset="0" stop-color="#40b5a2" stop-opacity="1"/>
+      <stop offset="1" stop-color="#40b5a2" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <!-- 96x96 artwork centred in 128x128, transparent padding -->
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="url(#bg)"/>
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="url(#bg-glow)"/>
+  <path d="M58.55 39.6 L59.35 31.33 L68.65 31.33 L69.45 39.6 A25 25 0 0 1 77.4 42.89 L83.81 37.61 L90.39 44.19 L85.11 50.6 A25 25 0 0 1 88.4 58.55 L96.67 59.35 L96.67 68.65 L88.4 69.45 A25 25 0 0 1 85.11 77.4 L90.39 83.81 L83.81 90.39 L77.4 85.11 A25 25 0 0 1 69.45 88.4 L68.65 96.67 L59.35 96.67 L58.55 88.4 A25 25 0 0 1 50.6 85.11 L44.19 90.39 L37.61 83.81 L42.89 77.4 A25 25 0 0 1 39.6 69.45 L31.33 68.65 L31.33 59.35 L39.6 58.55 A25 25 0 0 1 42.89 50.6 L37.61 44.19 L44.19 37.61 L50.6 42.89 A25 25 0 0 1 58.55 39.6Z M74.5 64 A10.5 10.5 0 1 0 53.5 64 A10.5 10.5 0 1 0 74.5 64Z" fill="#fff" fill-rule="evenodd" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+</svg>
