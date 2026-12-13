@@ -2,6 +2,14 @@
 
 All notable changes to Typst Web Extras. Dates are those of each version's release build.
 
+## [0.8.1] — 2026-12-13
+
+### Fixed
+
+- **Go to definition** of a name defined in a package showed the code without any colour when that file had an empty content block (`[]`).
+- **Go to definition** is greyed out while the preview is paused, when Typst's compiler cannot answer it.
+- Code of a project file is also coloured from typstyle's syntax tree if the compiler returns no colours for it.
+
 ## [0.8.0] — 2026-12-13
 
 ### Added
@@ -108,6 +116,7 @@ All notable changes to Typst Web Extras. Dates are those of each version's relea
 - **Upload folder or ZIP to the project root**, with a safety copy.
 - **View → Compact layout.**
 
+[0.8.1]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.8.0
 [0.7.0]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ManuelLlorens/typst-web-extras/commits/main

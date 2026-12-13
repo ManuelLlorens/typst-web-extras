@@ -1,4 +1,4 @@
-# Ficha de Chrome Web Store — Typst Web Extras 0.8.0
+# Ficha de Chrome Web Store — Typst Web Extras 0.8.1
 
 Textos listos para copiar en el panel de desarrollador (<https://chrome.google.com/webstore/devconsole>). Requisitos comprobados en developer.chrome.com el 2026-12-09.
 
@@ -6,7 +6,7 @@ Textos listos para copiar en el panel de desarrollador (<https://chrome.google.c
 
 ## Pestaña «Package»
 
-- ZIP: `dist/typst-web-extras-0.8.0.zip` (`npm run zip`).
+- ZIP: `dist/typst-web-extras-0.8.1.zip` (`npm run zip`).
 - El nombre, la versión, los iconos y el resumen salen del `manifest.json` y no se pueden editar en el panel.
 
 ## Pestaña «Store listing»

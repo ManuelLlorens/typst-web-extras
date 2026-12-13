@@ -1,5 +1,31 @@
 # Publicación — Typst Web Extras
 
+## 0.8.1 — estado a 2026-12-13
+
+**Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.1.zip`). Publicada en GitHub como release v0.8.1. **No enviada** a Chrome Web Store.
+
+| Dato | Valor |
+|---|---|
+| Versión | 0.8.1 (manifest, package.json y package-lock.json) |
+| Comando | `npm run zip` |
+| ZIP | `dist/typst-web-extras-0.8.1.zip` (322 KB) |
+| SHA-256 | `66c19cf6c116e7f127dec359ba615480dec90462e09030d78caf676088e44f2d` |
+| Permisos | Sin cambios respecto a 0.8.0 |
+
+### Cambios
+
+- **Coloreado en Go to definition:** el lector del árbol de typstyle no admitía los nodos vacíos (`Markup: 0,`, de un `[]`) y el archivo entero quedaba sin color. Además, si `core.highlight` no devuelve nada, se usa el árbol.
+- **Go to definition en pausa:** la entrada del menú sale desactivada, porque el compilador no tiene archivo principal y no responde.
+
+### Comprobaciones
+
+| Comprobación | Resultado |
+|---|---|
+| Árbol de una plantilla de paquete con `[]`: la regla nueva lee todas las líneas | OK en Node |
+| `core.definition` de `#pregunta` en typst.app: archivo de un paquete local | OK |
+| Colores y entrada en gris con la extensión 0.8.1 cargada | **Pendiente** de confirmar |
+| Sintaxis (`node --check`) | OK |
+
 ## 0.8.0 — estado a 2026-12-13
 
 **Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.0.zip`, SHA-256 `d7c4db20ef0731c1c75c9e822ccbc7c196c12d6485d0da35365a2a67ac1b081d`). Publicada en GitHub como release v0.8.0. **No enviada** a Chrome Web Store: se sube a mano cuando termine la revisión de la 0.7.0. Cambios en inglés: [`../CHANGELOG.md`](../CHANGELOG.md).
