@@ -123,38 +123,12 @@ export function sortImports(text) {
 }
 
 // ---------------------------------------------------------------------------
-// Package updates (Typst Universe)
+// Package changelogs
 // ---------------------------------------------------------------------------
-const INDEX_URL = "https://packages.typst.org/preview/index.json";
-const INDEX_TTL_MS = 10 * 60 * 1000;
+// The Typst Universe index is read by the page itself (packages.typst.org
+// allows it). Only the changelog probes run here, because they need access to
+// raw.githubusercontent.com.
 const CHANGELOG_NAMES = ["CHANGELOG.md", "changelog.md", "Changelog.md", "CHANGES.md", "HISTORY.md"];
-
-let indexCache = null; // { at, byName: Map<name, entry[]> }
-
-async function loadIndex() {
-  if (indexCache && Date.now() - indexCache.at < INDEX_TTL_MS) return indexCache.byName;
-  const res = await fetch(INDEX_URL, { cache: "no-cache" });
-  if (!res.ok) throw new Error(`could not download the package index (HTTP ${res.status})`);
-  const list = await res.json();
-  const byName = new Map();
-  for (const p of list) {
-    if (!byName.has(p.name)) byName.set(p.name, []);
-    byName.get(p.name).push(p);
-  }
-  indexCache = { at: Date.now(), byName };
-  return byName;
-}
-
-/** Compares x.y.z versions numerically. */
-function compareVersions(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] || 0) - (pb[i] || 0);
-    if (d) return d;
-  }
-  return 0;
-}
 
 async function urlExists(url) {
   try {
@@ -173,22 +147,26 @@ async function firstExisting(candidates) {
 }
 
 /**
- * Best link to read what changed: a changelog file published with the package,
- * else one in the author's GitHub repository, else the repository, else the
- * Universe page.
+ * A changelog file published with a @preview package version: first in
+ * typst/packages, then in the author's GitHub repository.
+ * @param {{name: string, version: string, repository: string | null}} args
+ * @returns {Promise<{url: string, kind: "changelog"} | null>}
  */
-async function changelogLink(entry) {
+async function changelogLink({ name, version, repository }) {
+  if (typeof name !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(name)) throw new Error("invalid package name");
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error("invalid version");
   const candidates = [];
-  const pkgDir = `packages/preview/${entry.name}/${entry.version}`;
+  const pkgDir = `packages/preview/${name}/${version}`;
   for (const f of CHANGELOG_NAMES) {
     candidates.push({
       probe: `https://raw.githubusercontent.com/typst/packages/main/${pkgDir}/${f}`,
       url: `https://github.com/typst/packages/blob/main/${pkgDir}/${f}`,
     });
   }
-  const gh = entry.repository?.match(
-    /^https?:\/\/github\.com\/([^/]+)\/([^/#?]+?)(?:\.git)?(?:\/tree\/([^/]+)((?:\/[^/#?]+)*))?\/?$/,
-  );
+  const gh =
+    typeof repository === "string" && repository.length < 300
+      ? repository.match(/^https?:\/\/github\.com\/([^/]+)\/([^/#?]+?)(?:\.git)?(?:\/tree\/([^/]+)((?:\/[^/#?]+)*))?\/?$/)
+      : null;
   if (gh) {
     const [, owner, repo, ref = "HEAD", sub = ""] = gh;
     for (const f of CHANGELOG_NAMES) {
@@ -199,52 +177,22 @@ async function changelogLink(entry) {
     }
   }
   const url = await firstExisting(candidates);
-  if (url) return { url, kind: "changelog" };
-  if (entry.repository) return { url: entry.repository, kind: "repository" };
-  return { url: `https://typst.app/universe/package/${entry.name}`, kind: "universe" };
+  return url ? { url, kind: "changelog" } : null;
 }
+
+const MAX_TREE_TEXT = 400_000;
 
 /**
- * @param {{packages: {name: string, version: string}[]}} args
- * @returns {Promise<object[]>} one report row per input package
+ * Typst syntax tree of `text` (typstyle's parse(): the parser's own debug
+ * dump), to colour code the compiler cannot highlight (files of packages).
  */
-async function checkPackages({ packages }) {
-  if (!Array.isArray(packages)) throw new Error("invalid package list");
-  const byName = await loadIndex();
-  return Promise.all(
-    packages.map(async ({ name, version }) => {
-      const versions = byName.get(name);
-      if (!versions?.length) return { name, version, found: false };
-      const latest = versions.reduce((a, b) => (compareVersions(a.version, b.version) >= 0 ? a : b));
-      const outdated = compareVersions(latest.version, version) > 0;
-      return {
-        name,
-        version,
-        found: true,
-        known: versions.some((v) => v.version === version),
-        latest: latest.version,
-        outdated,
-        compiler: latest.compiler ?? null,
-        updatedAt: latest.updatedAt ?? null,
-        universe: `https://typst.app/universe/package/${name}`,
-        changelog: outdated ? await changelogLink(latest) : null,
-      };
-    }),
-  );
+async function syntaxTree({ text }) {
+  if (typeof text !== "string" || text.length > MAX_TREE_TEXT) throw new Error("text too long");
+  await initTypstyle();
+  return typstyle.parse(text);
 }
 
-/** Every published version of a @preview package: {version, updatedAt, compiler}[]. */
-async function packageVersions({ name }) {
-  if (typeof name !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(name)) throw new Error("invalid package name");
-  const byName = await loadIndex();
-  return (byName.get(name) ?? []).map(({ version, updatedAt, compiler }) => ({
-    version,
-    updatedAt: updatedAt ?? null,
-    compiler: compiler ?? null,
-  }));
-}
-
-const handlers = { format, checkPackages, packageVersions };
+const handlers = { format, changelogLink, syntaxTree };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handler = msg && handlers[msg.op];

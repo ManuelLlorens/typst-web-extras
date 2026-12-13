@@ -5,6 +5,7 @@ Chrome extension (Manifest V3) that adds features to the Typst web editor (<http
 - Chrome Web Store: <https://chromewebstore.google.com/detail/typst-web-extras/flcibicnbaemmpdfhchapndjejkbmfee>
 - Privacy policy: <https://manuelllorens.github.io/typst-web-extras/privacy/> ([`PRIVACY.md`](PRIVACY.md))
 - Issues and support: <https://github.com/ManuelLlorens/typst-web-extras/issues>
+- Changes by version: [`CHANGELOG.md`](CHANGELOG.md)
 
 > **Vibe coded.** This extension was written with an AI coding assistant (Claude Code), directed, reviewed and tested by its author. Report anything that does not work as an issue.
 
@@ -21,12 +22,13 @@ Everything runs in your browser: no analytics, no ads, no servers of its own. Op
     - Module imports (`#import cetz.draw: line`) are not moved, because they may depend on an earlier import. Raw blocks (```` ``` ````) are left alone.
   - Only `.typ` files. If there are syntax errors nothing changes and a notice is shown. Undo with `Ctrl-Z`.
 - **Edit → Check package updates…**: checks the package imports of the document for newer versions.
-  - `@preview/…`: compared with the [Typst Universe](https://typst.app/universe) index (`packages.typst.org/preview/index.json`, cached for 10 minutes).
+  - `@preview/…`: compared with the [Typst Universe](https://typst.app/universe) index (`packages.typst.org/preview/index.json`, downloaded by the typst.app page itself, as the app does, and cached for 10 minutes; the extension has no access to that host).
   - `@local/…` (your own packages stored on typst.app): compared with the list the editor's autocompletion uses, `api.typst.app/v1/package/local/index.json?context=<project id>`, requested from the page with your session.
   - The report shows the document's version, the latest one (with its release date and the minimum Typst version it needs), a changelog link and a checkbox for each outdated package. It follows Format's order: `@local` first, then `@preview`.
   - Changelog link: for `@preview`, the `CHANGELOG.md` (or `CHANGES.md`…) published with the package in `typst/packages` or, failing that, in the author's GitHub repository; otherwise the repository or the Typst Universe page. For `@local`, clicking it downloads the package and opens its `CHANGELOG.md` in a new tab (if the package has one).
   - **Update selected** changes the version in every import of those packages, commented ones included. Undo with `Ctrl-Z`.
   - Only package names go over the network, never the document.
+- **Edit → Next problem / Previous problem** (`F8` / `Shift-F8`): goes to the next or previous error or warning, in any file of the project (it switches files when needed), selects it and shows its message ("Error 2 of 5: …"). Misspellings are not included. It wraps around at the ends.
 - **Package versions** (links in the report):
   - **Compare** (outdated packages): the differences between the files of the document's version and the latest one.
   - **All versions**: every published version with its date and the Typst version it requires. From there you can:
@@ -62,6 +64,7 @@ Everything runs in your browser: no analytics, no ads, no servers of its own. Op
   - **Math**: switch between block and inline equation, wrap the selection or the word in `frac`, `sqrt`, `vec`, `abs`, `norm` or `lr((…))`, add an `<eq:…>` label and copy as LaTeX (approximate: common functions and symbols).
   - **Text**: bold, italic and underline (with Typst's toolbar buttons when they are there), `#highlight`, `#text()[…]`, headings 1–4 or normal text, lists and turn into `$…$`.
   - **Package import** (on `"@preview/…:x.y.z"`): Package versions… and Check package updates….
+  - **Go to definition** (on a name in code or math): shows where it is defined in a dialog, so you keep your place. For your own code, the lines around the definition, coloured like the editor (`core.highlight`), with an **Open file** button; for a package, its file (looked up in the packages the document imports), coloured from typstyle's syntax tree with the rules of Typst's own highlighter; for the standard library, its page of Typst's documentation, with a link to open it in a new tab. The answer comes from Typst's compiler (`definition`), not from a guess.
   - **Always**: cut, copy and paste, format (selection or document), show in preview and, if the toolbar offers it, Add comment.
   - A right-click outside the selection moves the cursor there. Shift+right-click keeps the browser's menu.
 
@@ -82,13 +85,31 @@ Everything runs in your browser: no analytics, no ads, no servers of its own. Op
 - **View → Floating outline** (below "Settings panel", off by default): the document's headings float over it, as in Google Docs, without taking room at the side. Folded, it is a column of dashes, one per heading, indented by level; the current section's is blue. Hovering unfolds the list; a click takes the preview to that heading and the editor's cursor to its line, like Typst's Outline panel. Remembered as `typstext:floating-outline`.
   - It sits at the top left of the preview, or at the top right of the editor if the preview is hidden, and stays in place in zen mode.
   - Headings come from the compiler (`compiler.core.onOutline`, the same source as the Outline panel), so they include those of included files and update on recompile.
+  - A click jumps straight to the heading, without the app's smooth scroll.
   - Limitation: if the heading is in another file, the preview jumps but the editor does not switch files.
 - **View → Preview click skips template code** (off by default): stops a click in the preview from taking you into a template's or package's code. Clicking something a template or package generated (a cover, an "Exercise 1" label…) jumps to the nearest text of the file open in the editor instead. **Shift+click** (or any other modifier) keeps Typst's usual jump. Remembered as `typstext:smart-jump`.
   - The extension asks the compiler the same question the app does (`jumpFromClick`) and, if the answer is not the open file, tries points in growing rings around the click (every 6 pt, up to 120 pt) and hands the app the first answer in that file. If none is found, the original jump stands.
 - **View → Show cursor paragraph in preview** (off by default): a soft blue bar at the left edge of the preview marks the paragraph the editor's cursor is in. Not shown on blank lines, code-only blocks, the HTML preview or text generated by a template. Remembered as `typstext:cursor-paragraph`.
 - **View → Double-click shows it in preview** (off by default): double-clicking in the editor, besides selecting the word, takes the preview there with a flash, like the editor toolbar's "Scroll preview to cursor position" button. Remembered as `typstext:dblclick-preview`.
 - **View → Smooth page loading in preview** (on by default): the preview starts drawing pages about one screen before they scroll into view, so they do not flicker in. While a page is being rendered it shows a loading placeholder instead of the previous page Typst leaves on the reused canvas. Remembered as `typstext:smooth-preview`.
+- **View → Pause preview** (only with a project open): stops compiling while you edit. The compiler still receives every edit, but it has no main file (`core.setMain(null)`), so nothing is compiled and the preview keeps its last pages. A bar over the preview says so, with a **Resume** button; resuming compiles once with the current text, reusing what was already compiled. While paused, "Scroll preview to cursor position" goes to the heading of the section the cursor is in (from the last compilation's outline), since the compiler cannot answer. Not remembered across reloads.
+- **Cancel a long compilation:** when the compiler has been busy for more than 3 seconds, a box over the preview shows "Compiling… N s" with **Cancel**. Typst cannot stop a compilation, so Cancel restarts the compiler (`compiler.restartCore()`, new workers, about 1.5 s) and leaves the preview paused, so it does not start again on the same text.
+- **View → Battery saver** (also in the preview's resolution menu, which offers **Off**, **On** and **When on battery**): while on,
+  - the preview is drawn at the Battery saver's own resolution (Speed unless you choose another);
+  - edits are compiled once you stop typing for a second, not on every keystroke (measured on a 150-page document: 79 ms of compiler work for 8 keystrokes instead of 197 ms);
+  - nothing is compiled while the page is hidden (minimised window or background tab);
+  - page pre-loading, the cursor paragraph mark, word highlight and rainbow brackets are off and greyed out in the menus; your own settings for them come back when it turns off.
+  - **When on battery** follows the Battery Status API (`navigator.getBattery()`, no permission; the state is read in the page and never sent anywhere) and turns it on and off as you unplug and plug in the computer. Remembered as `typstext:battery-saver` and `typstext:battery-quality`.
 - **More reliable "Scroll on type"** (no option, always on): Typst's own option only scrolls the preview when the last insertion ends exactly at the cursor it has recorded, so it misses deletions, replaced selections, accepted completions, auto-closed brackets and dead-key accents. If you edited since the previous compile, the extension asks the same question with the visible editor's cursor and scrolls with the app's own methods. In any other case Typst's logic runs unchanged.
+
+### Preview toolbar
+
+- **Resolution** (a button right of "Show preview in popup"): **Quality** (Typst's own, the default), **Balanced**, **Speed** or **Draft** draw the preview at 100, 85, 65 or 50 % of the screen's pixel ratio. Lower levels make blurrier pages that are cheaper to draw (measured at 1.75×, 1× and 0.5×: 30, 12 and 7 ms a page); the compilation itself does not change. The same menu holds Battery saver (Off, On, When on battery, and its resolution) and Pause preview. Remembered as `typstext:preview-quality`.
+  - The app draws each page at zoom × `devicePixelRatio`, read from the preview controller's `window`; the extension gives the controller a `window` whose `devicePixelRatio` is scaled.
+
+### Improve panel
+
+- **Ignore warnings in packages** (under Typst's "Show warnings in packages", only when there are any): takes package warnings out of the diagnostics the app stores, so they leave the panel, its counts and the badge on its sidebar button. Errors are never hidden. Typst's own check disappears while they are ignored (it has nothing to show) and this one takes its place. For all projects, remembered as `typstext:ignore-package-warnings`.
 
 ### Projects dashboard
 
@@ -119,7 +140,7 @@ Chrome Web Store release: see [`docs/release.md`](docs/release.md), [`docs/store
 | `src/main/typst-ui.js` | Page (`world: MAIN`) | Injects the menu entries, context menus and styles, reaches CodeMirror 6's `EditorView` (`.cm-content`.cmView.view) and applies changes as transactions (undo and collaboration aware). |
 | `src/content/theme-color.js` | Isolated content script | Keeps the app's title bar and bars dark while a dark-themed page loads. |
 | `src/content/bridge.js` | Isolated content script | Bridges the page and the service worker with DOM events `typstext:request` / `typstext:response`, allowing only listed operations. Reads and writes folder colors in `chrome.storage.sync` and pushes changes to the page. |
-| `src/background.js` | Service worker (module) | Loads typstyle (WASM) on demand and formats text. Fetches the package index and looks for changelogs (`host_permissions`: `packages.typst.org`, `raw.githubusercontent.com`). |
+| `src/background.js` | Service worker (module) | Loads typstyle (WASM) on demand and formats text. Looks for package changelogs (`host_permissions`: `raw.githubusercontent.com`). |
 | `vendor/typstyle/` | — | `@typstyle/typstyle-wasm-bundler` build (Apache-2.0). |
 
 ### Adding options to the Edit menu

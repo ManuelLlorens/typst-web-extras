@@ -545,6 +545,77 @@
     });
   }
 
+  // @preview packages: the public Typst Universe index. It is fetched from the
+  // page, as the app itself does (packages.typst.org allows it), so the
+  // extension needs no access to that host. Kept for 10 minutes.
+  const PREVIEW_INDEX = "https://packages.typst.org/preview/index.json";
+  const PREVIEW_INDEX_TTL_MS = 10 * 60 * 1000;
+  let previewIndex = null; // {at, byName: Promise<Map<name, entry[]>>}
+
+  function loadPreviewIndex() {
+    if (previewIndex && Date.now() - previewIndex.at < PREVIEW_INDEX_TTL_MS) return previewIndex.byName;
+    const byName = fetch(PREVIEW_INDEX, { cache: "no-cache", credentials: "omit" }).then(async (res) => {
+      if (!res.ok) throw new Error(`could not download the package index (HTTP ${res.status})`);
+      const list = await res.json();
+      if (!Array.isArray(list)) throw new Error("unexpected package index");
+      const map = new Map();
+      for (const p of list) {
+        if (typeof p?.name !== "string" || typeof p.version !== "string") continue;
+        if (!map.has(p.name)) map.set(p.name, []);
+        map.get(p.name).push(p);
+      }
+      return map;
+    });
+    previewIndex = { at: Date.now(), byName };
+    byName.catch(() => {
+      if (previewIndex?.byName === byName) previewIndex = null;
+    });
+    return byName;
+  }
+
+  const httpUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : null);
+
+  /**
+   * Best link to read what changed in a @preview version. The extension's
+   * service worker probes raw.githubusercontent.com for a changelog file; if
+   * it cannot, the repository or the Universe page.
+   */
+  async function previewChangelog(entry) {
+    const repository = httpUrl(entry.repository);
+    try {
+      const found = await callExtension("changelogLink", { name: entry.name, version: entry.version, repository }, 30000);
+      if (found?.kind === "changelog" && httpUrl(found.url)) return found;
+    } catch {
+      // falls back to the links below
+    }
+    if (repository) return { url: repository, kind: "repository" };
+    return { url: `https://typst.app/universe/package/${entry.name}`, kind: "universe" };
+  }
+
+  async function checkPreviewPackages(packages) {
+    const byName = await loadPreviewIndex();
+    return Promise.all(
+      packages.map(async ({ name, version }) => {
+        const versions = byName.get(name);
+        if (!versions?.length) return { name, version, found: false };
+        const latest = versions.reduce((a, b) => (compareVersions(a.version, b.version) >= 0 ? a : b));
+        const outdated = compareVersions(latest.version, version) > 0;
+        return {
+          name,
+          version,
+          found: true,
+          known: versions.some((v) => v.version === version),
+          latest: latest.version,
+          outdated,
+          compiler: latest.compiler ?? null,
+          updatedAt: latest.updatedAt ?? null,
+          universe: `https://typst.app/universe/package/${name}`,
+          changelog: outdated ? await previewChangelog(latest) : null,
+        };
+      }),
+    );
+  }
+
   /** Regular files of a .tar.gz response: {path, data: Uint8Array}[]. */
   async function readTarGz(response) {
     const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
@@ -593,7 +664,7 @@
       if (!res.ok) throw new Error(`could not read your package list (HTTP ${res.status})`);
       entries = (await res.json()).filter((p) => p.name === name);
     } else {
-      entries = await callExtension("packageVersions", { name }, 60000);
+      entries = (await loadPreviewIndex()).get(name) ?? [];
     }
     return entries
       .filter((e) => VERSION_RE.test(e.version))
@@ -1505,7 +1576,7 @@
     if (!packages.length) return toast("The document does not import any @preview or @local package.", "info");
 
     const checkers = {
-      preview: (list) => callExtension("checkPackages", { packages: list }, 60000),
+      preview: checkPreviewPackages,
       local: checkLocalPackages,
     };
 
@@ -1561,6 +1632,20 @@
       label: "Check package updates…",
       enabled: () => isTypstFile(),
       run: checkPackagesAction,
+    },
+    {
+      id: "next-problem",
+      label: "Next problem",
+      keybind: "F8",
+      shortcut: (e) => e.key === "F8" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey,
+      run: () => goToProblem(1),
+    },
+    {
+      id: "previous-problem",
+      label: "Previous problem",
+      keybind: "Shift-F8",
+      shortcut: (e) => e.key === "F8" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey,
+      run: () => goToProblem(-1),
     },
   ];
 
@@ -2488,7 +2573,27 @@ html[${SMOOTH_PREVIEW_ATTR}] ${sheet}:not(:has(> canvas)) {
 }
 `;
 
+  // Battery saver: while on, it overrides a few options without changing what
+  // the user set for them. Off, on, or "auto": on while the computer runs on
+  // battery (Battery Status API, navigator.getBattery(); no permission).
+  const BATTERY_KEY = "typstext:battery-saver";
+  let batteryMode = "off";
+  try {
+    const stored = localStorage.getItem(BATTERY_KEY);
+    batteryMode = stored === "1" || stored === "on" ? "on" : stored === "auto" ? "auto" : "off";
+  } catch {
+    // storage unavailable: off
+  }
+  let unplugged = false; // known only once getBattery() answers
+  let battery = false; // Battery saver in effect now
+  const batteryActive = () => batteryMode === "on" || (batteryMode === "auto" && unplugged);
+  battery = batteryActive();
+  const batterySaver = () => battery;
+  const BATTERY_HINT = "Off while Battery saver is on (View menu)";
+
   let smoothPreview = true;
+  /** Page pre-loading as it applies now: off in Battery saver. */
+  const smoothOn = () => smoothPreview && !battery;
   try {
     smoothPreview = localStorage.getItem(SMOOTH_PREVIEW_KEY) !== "0";
   } catch {
@@ -2503,7 +2608,7 @@ html[${SMOOTH_PREVIEW_ATTR}] ${sheet}:not(:has(> canvas)) {
       style.textContent = SMOOTH_PREVIEW_CSS;
       document.head.appendChild(style);
     }
-    document.documentElement.toggleAttribute(SMOOTH_PREVIEW_ATTR, value);
+    document.documentElement.toggleAttribute(SMOOTH_PREVIEW_ATTR, smoothOn());
     if (save) {
       try {
         localStorage.setItem(SMOOTH_PREVIEW_KEY, value ? "1" : "0");
@@ -2616,18 +2721,19 @@ html[${SMOOTH_PREVIEW_ATTR}] ${sheet}:not(:has(> canvas)) {
     // Measured in the DOM whenever the compact gap may be on; the margin only
     // with smooth loading, and never for the zoom (it fits the first page).
     target.determineVisibleRange = function (...args) {
-      if (!(smoothPreview || compact) || !Array.isArray(this.pages) || !(this.panel instanceof HTMLElement))
+      lowerResolution(this);
+      if (!(smoothOn() || compact) || !Array.isArray(this.pages) || !(this.panel instanceof HTMLElement))
         return range.apply(this, args);
       try {
         const state = loadingState(this);
-        return lookaheadRange(this, state, smoothPreview && !state.inZoom);
+        return lookaheadRange(this, state, smoothOn() && !state.inZoom);
       } catch {
         return range.apply(this, args);
       }
     };
     target.getFreeCanvas = function (...args) {
       const canvas = freeCanvas.apply(this, args);
-      if (smoothPreview) hideUntilDrawn(canvas);
+      if (smoothOn()) hideUntilDrawn(canvas);
       return canvas;
     };
     pv.render?.(); // paint the margin of the preview that is already open
@@ -2950,10 +3056,26 @@ ${ZEN} [class*="_previewPane_"] > [class*="_toolbar_"] { display: none !importan
     return cur;
   }
 
+  /**
+   * The app's scrollToOutlineEntry() without its smooth scroll: the same
+   * target (the heading's top, half a page gap above it; moved sideways only
+   * when it is out of view), reached at once.
+   */
+  function jumpPreviewTo(pv, position) {
+    const ready = ["positionCoordinates", "scrollTo", "scale", "outOfSafeX", "render"].every((m) => typeof pv[m] === "function");
+    if (!ready || position.kind === "html" || !pv.panel) return pv.scrollToOutlineEntry(position);
+    const at = pv.positionCoordinates(position);
+    if (!at) return;
+    const top = Math.max(0, at.top - pv.scale((pv.gap ?? 0) / 2));
+    const left = pv.outOfSafeX(at.left) ? at.left - pv.panel.clientWidth * 0.1 : pv.panel.scrollLeft;
+    pv.scrollTo(left, top, false);
+    pv.render();
+  }
+
   function jumpToOutlineEntry(entry) {
     const pv = currentPreview();
     try {
-      if (entry.position && typeof pv?.scrollToOutlineEntry === "function") pv.scrollToOutlineEntry(entry.position);
+      if (entry.position && typeof pv?.scrollToOutlineEntry === "function") jumpPreviewTo(pv, entry.position);
     } catch {
       // the preview stays where it is
     }
@@ -3259,7 +3381,12 @@ ${ZEN} [class*="_previewPane_"] > [class*="_toolbar_"] { display: none !importan
   } catch {
     extras = {};
   }
-  const anyExtra = () => EDITOR_EXTRAS.some((x) => extras[x.id]);
+  // Battery saver turns these off for as long as it is on (they redo work on
+  // every cursor move); the others are cheap and stay as set.
+  const BATTERY_OFF_EXTRAS = new Set(["word", "brackets"]);
+  const extraOn = (id) => Boolean(extras[id]) && !(batterySaver() && BATTERY_OFF_EXTRAS.has(id));
+  const activeExtras = () => Object.fromEntries(EDITOR_EXTRAS.map((x) => [x.id, extraOn(x.id)]));
+  const anyExtra = () => EDITOR_EXTRAS.some((x) => extraOn(x.id));
 
   const EXTRAS_CSS = `
 .cm-line.${ATTR}-dim { opacity: 0.35; transition: opacity 120ms ease-out; }
@@ -3348,6 +3475,641 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
   }
   setInterval(installExtrasEverywhere, 1000);
   document.addEventListener("focusin", () => installExtrasEverywhere(), true);
+
+  // --- Preview quality, Battery saver, cancelling and pausing the preview -----
+  // Typst compiles and draws in workers of this page (WebAssembly), on the
+  // user's machine. What can be tuned from here:
+  //  - the resolution of the preview: each page is drawn at zoom × the screen's
+  //    pixel ratio (render() reads this.window.devicePixelRatio). The Quality /
+  //    Balanced / Speed / Draft control on the preview's toolbar draws at 100,
+  //    85, 65 or 50 % of it (measured: 30, 12 and 7 ms a page at 1.75×, 1× and
+  //    0.5×: below that the gain is small, the fixed cost of a page remains);
+  //  - the extension's own work (page pre-loading, cursor paragraph, some editor
+  //    extras), off in Battery saver;
+  //  - compiling at all: core.setMain(null) leaves the compiler without a main
+  //    file, so edits still reach it (it stays in step) but nothing compiles,
+  //    and the preview keeps its last pages. A running compilation cannot be
+  //    stopped: Cancel restarts the compiler (restartCore(): new workers) while
+  //    paused, so the new one does not start again on the same text.
+  // The number of threads (navigator.hardwareConcurrency) barely changed the
+  // compile times when measured, so it is left alone.
+
+  const RESOLUTION_PATCH = Symbol("typstext-resolution");
+  const PREVIEW_QUALITY_KEY = "typstext:preview-quality";
+  const PREVIEW_QUALITIES = [
+    { id: "quality", label: "Quality", factor: 1, hint: "Pages as sharp as your screen allows (Typst's own)" },
+    { id: "balanced", label: "Balanced", factor: 0.85, hint: "Slightly softer pages, a little cheaper to draw" },
+    { id: "speed", label: "Speed", factor: 0.65, hint: "Softer pages, cheaper to draw: for long documents or on battery" },
+    { id: "draft", label: "Draft", factor: 0.5, hint: "Blurry pages, enough to see the layout: the least work per page" },
+  ];
+  let previewQuality = "quality";
+  try {
+    const stored = localStorage.getItem(PREVIEW_QUALITY_KEY);
+    if (PREVIEW_QUALITIES.some((q) => q.id === stored)) previewQuality = stored;
+  } catch {
+    // storage unavailable: quality
+  }
+  /** The level in use: Battery saver fixes it at Speed. */
+  const BATTERY_QUALITY_KEY = "typstext:battery-quality";
+  let batteryQuality = "speed";
+  try {
+    const stored = localStorage.getItem(BATTERY_QUALITY_KEY);
+    if (PREVIEW_QUALITIES.some((q) => q.id === stored)) batteryQuality = stored;
+  } catch {
+    // storage unavailable: speed
+  }
+  /** The level in use: Battery saver fixes it at its own level (Speed unless chosen). */
+  const effectiveQuality = () => PREVIEW_QUALITIES.find((q) => q.id === (battery ? batteryQuality : previewQuality));
+  const previewPixelRatio = () => (window.devicePixelRatio || 1) * effectiveQuality().factor;
+
+  function setPreviewQuality(id) {
+    if (id === previewQuality) return;
+    previewQuality = id;
+    try {
+      localStorage.setItem(PREVIEW_QUALITY_KEY, id);
+    } catch {
+      // lasts until the page is reloaded
+    }
+    redrawPreview();
+    updateQualityButton();
+  }
+
+  /** Lets Battery saver choose the pixel ratio this preview controller draws at. */
+  function lowerResolution(pv) {
+    if (!pv || pv[RESOLUTION_PATCH] || pv.window !== window) return;
+    pv[RESOLUTION_PATCH] = true;
+    pv.window = new Proxy(window, {
+      get(target, key) {
+        if (key === "devicePixelRatio") return previewPixelRatio();
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" && !/^[A-Z]/.test(String(key)) ? value.bind(target) : value;
+      },
+    });
+  }
+
+  /** Draws the pages on screen again (after a change of resolution). */
+  function redrawPreview() {
+    const pv = pagedPreview();
+    if (!pv) return;
+    try {
+      for (const page of pv.pages) page.dirty = true;
+      pv.render?.();
+    } catch {
+      // the next scroll or compilation redraws
+    }
+  }
+
+  function batteryToast(why) {
+    const q = PREVIEW_QUALITIES.find((x) => x.id === batteryQuality).label;
+    toast(
+      battery
+        ? `${why}Battery saver: preview at ${q}, compiled when you stop typing and not while the page is hidden; page pre-loading, cursor paragraph, word highlight and rainbow brackets off.`
+        : `${why}Battery saver off: your own settings apply again.`,
+      "info",
+      6000,
+    );
+  }
+
+  /** Off, on or auto (on while unplugged). */
+  function setBatteryMode(mode) {
+    if (mode === batteryMode) return;
+    batteryMode = mode;
+    try {
+      localStorage.setItem(BATTERY_KEY, mode);
+    } catch {
+      // lasts until the page is reloaded
+    }
+    if (mode === "auto") watchPower();
+    const was = battery;
+    battery = batteryActive();
+    if (battery !== was) {
+      applyBatterySaver();
+      batteryToast("");
+    } else {
+      updateQualityButton();
+      if (mode === "auto") toast(`Battery saver will turn on by itself when the computer runs on battery${unplugged ? "" : " (it is plugged in now)"}.`, "info", 6000);
+    }
+  }
+
+  function setBatteryQuality(id) {
+    if (id === batteryQuality) return;
+    batteryQuality = id;
+    try {
+      localStorage.setItem(BATTERY_QUALITY_KEY, id);
+    } catch {
+      // lasts until the page is reloaded
+    }
+    if (battery) redrawPreview();
+    updateQualityButton();
+  }
+
+  // Plugged in or not, followed while the mode is auto.
+  let powerWatch = null; // Promise of the BatteryManager, or null if unavailable
+  function watchPower() {
+    if (powerWatch || typeof navigator.getBattery !== "function") return;
+    powerWatch = navigator
+      .getBattery()
+      .then((manager) => {
+        const update = () => {
+          unplugged = manager.charging === false;
+          const was = battery;
+          battery = batteryActive();
+          if (battery !== was) {
+            applyBatterySaver();
+            batteryToast(unplugged ? "Running on battery. " : "Plugged in. ");
+          }
+        };
+        manager.addEventListener("chargingchange", update);
+        update();
+        return manager;
+      })
+      .catch(() => null);
+  }
+  const powerKnown = () => typeof navigator.getBattery === "function";
+
+  /** Brings the options that depend on Battery saver in line with it. */
+  function applyBatterySaver() {
+    applySmoothPreview(smoothPreview, false);
+    // The cursor paragraph keeps its saved setting; it only stops while on battery.
+    let saved = cursorPara;
+    try {
+      saved = localStorage.getItem(CURSOR_PARA_KEY) === "1";
+    } catch {
+      // keeps the current value
+    }
+    const para = saved && !batterySaver();
+    if (para !== cursorPara) setCursorPara(para, { announce: false });
+    for (const c of document.querySelectorAll(".cm-editor .cm-content")) {
+      try {
+        c.cmView?.view?.dispatch({}); // decorations of the extras, again
+      } catch {
+        // that editor is gone
+      }
+    }
+    installExtrasEverywhere();
+    redrawPreview();
+    updateQualityButton();
+    syncBatteryHolds();
+  }
+  const QUALITY_BUTTON = `${ATTR}-quality`;
+
+  // The control, on the preview's toolbar right of "Show preview in popup":
+  // a text button like the zoom one, with a menu of the three levels.
+
+  function qualityMenuEntries() {
+    return [
+      { heading: "Preview resolution" },
+      ...PREVIEW_QUALITIES.map((q) => ({
+        label: q.label,
+        hint: battery ? "Battery saver is on: it uses its own level (below)" : q.hint,
+        checked: effectiveQuality().id === q.id,
+        disabled: battery,
+        run: () => setPreviewQuality(q.id),
+      })),
+      { separator: true },
+      { heading: "Battery saver" },
+      { label: "Off", checked: batteryMode === "off", run: () => setBatteryMode("off") },
+      { label: "On", hint: "Lower resolution, compiles when you stop typing and not while the page is hidden, and the extension's costlier options off", checked: batteryMode === "on", run: () => setBatteryMode("on") },
+      {
+        label: "When on battery",
+        hint: powerKnown() ? "On by itself while the computer is unplugged" : "This browser does not say whether the computer is plugged in",
+        disabled: !powerKnown(),
+        checked: batteryMode === "auto",
+        run: () => setBatteryMode("auto"),
+      },
+      {
+        label: "Battery saver resolution",
+        submenu: PREVIEW_QUALITIES.map((q) => ({
+          label: q.label,
+          hint: q.hint,
+          checked: batteryQuality === q.id,
+          run: () => setBatteryQuality(q.id),
+        })),
+      },
+      { separator: true },
+      { label: "Pause preview", hint: "Stops compiling until you resume", checked: compileWatch.paused, run: () => setPreviewPaused(!compileWatch.paused) },
+    ];
+  }
+
+  function updateQualityButton() {
+    const button = document.querySelector(`[${ATTR}="${QUALITY_BUTTON}"] button`);
+    if (!button) return;
+    const q = effectiveQuality();
+    const text = battery ? `${q.label} (battery)` : q.label;
+    if (button.textContent !== text) button.textContent = text;
+    button.title = `Preview resolution: ${q.label}${battery ? (batteryMode === "auto" ? ", set by Battery saver (on battery)" : ", set by Battery saver") : ""}. Click to change.`;
+  }
+
+  function injectQualityControl() {
+    const pane = document.querySelector('[class*="_previewPane_"]');
+    const toolbar = pane?.querySelector(':scope > [class*="_toolbar_"]');
+    if (!toolbar || toolbar.querySelector(`[${ATTR}="${QUALITY_BUTTON}"]`)) return updateQualityButton();
+    const popup = toolbar.querySelector('button[aria-label="Show preview in popup"]');
+    const zoom = toolbar.querySelector('button[aria-label="Zoom options"]');
+    const group = popup?.parentElement;
+    if (!group || group.parentElement !== toolbar || !zoom) return; // not the toolbar we know
+    const wrap = group.cloneNode(false);
+    wrap.setAttribute(ATTR, QUALITY_BUTTON);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = zoom.className; // a text button like the zoom one
+    button.setAttribute("aria-haspopup", "menu");
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = button.getBoundingClientRect();
+      openContextMenu(r.left, r.bottom + 4, qualityMenuEntries(), { label: "Preview resolution" });
+    });
+    wrap.appendChild(button);
+    group.after(wrap);
+    updateQualityButton();
+  }
+
+  const COMPILE_HOOK = Symbol("typstext-compile");
+  const ORIGINAL_SET_MAIN = Symbol("typstext-set-main"); // the app's setMain, under our hook
+  const LONG_COMPILE_MS = 3000;
+  const compileWatch = {
+    core: null,
+    paused: false, // Pause preview, or after Cancel: until Resume
+    hidden: false, // Battery saver, while the page is not visible
+    typing: false, // Battery saver, until the edits stop for TYPING_DELAY_MS
+    released: false, // what the compiler was last told: no main file
+    busySince: 0,
+    box: null,
+    cancelling: false,
+    outline: [],
+  };
+  const TYPING_DELAY_MS = 1000;
+  /** Whether the compiler should be without its main file now. */
+  const holding = () => compileWatch.paused || compileWatch.hidden || compileWatch.typing;
+
+  /**
+   * Where the cursor is in the preview while paused. The compiler has no main
+   * file then, so its jumpFromCursor() finds nothing; the headings of the last
+   * compilation (its outline) keep their places in the preview: the last one
+   * before the cursor, in the same file, stands for it. Before the first
+   * heading, the top of the first page.
+   */
+  function pausedJump(path, cursor) {
+    const entries = compileWatch.outline.length ? compileWatch.outline : outline.entries;
+    let best = null;
+    for (const e of entries) {
+      const start = e?.source?.range?.start;
+      if (!e?.position || e.position.kind !== "paged" || !samePath(e.source.path, path) || !(start <= cursor)) continue;
+      if (!best || start >= best.source.range.start) best = e;
+    }
+    if (best) return [{ ...best.position, x: 0 }];
+    return entries.length || samePath(path, previewedPath(editorCtx()) ?? "") ? [{ kind: "paged", index: 0, x: 0, y: 0 }] : [];
+  }
+
+  /** The compiler of the open project, hooked so that pausing holds its main file. */
+  function watchedCompiler() {
+    const ctx = editorCtx();
+    const core = ctx?.compiler?.core;
+    if (!core || typeof core.setMain !== "function" || typeof core.onStatus !== "function") return null;
+    if (compileWatch.core !== core) {
+      // Another project (or the first one): not paused, nothing running.
+      Object.assign(compileWatch, { core, paused: false, typing: false, released: false, busySince: 0, cancelling: false, outline: [] });
+    }
+    if (!core[COMPILE_HOOK]) {
+      core[COMPILE_HOOK] = true;
+      const setMain = core.setMain;
+      core.setMain = function (path, ...rest) {
+        // While held, the app's choice (a restart, another file) waits for the release.
+        if (holding() && compileWatch.core === this) {
+          compileWatch.released = true;
+          return setMain.call(this, null, true);
+        }
+        compileWatch.released = false;
+        return setMain.call(this, path, ...rest);
+      };
+      core[ORIGINAL_SET_MAIN] = setMain;
+      if (typeof core.jumpFromCursor === "function") {
+        const jump = core.jumpFromCursor;
+        core.jumpFromCursor = function (path, cursor, ...rest) {
+          if (compileWatch.released && compileWatch.core === this) return Promise.resolve(pausedJump(path, cursor));
+          return jump.call(this, path, cursor, ...rest);
+        };
+      }
+      // Battery saver: an edit holds the main file until the edits stop, so a
+      // run of keystrokes is compiled once. Released before the edit is sent,
+      // the compiler gets it without compiling (messages keep their order).
+      if (typeof core.edit === "function") {
+        const edit = core.edit;
+        core.edit = function (...args) {
+          if (battery && compileWatch.core === this) holdWhileTyping();
+          return edit.apply(this, args);
+        };
+      }
+      // The headings of the last compilation before a pause.
+      core.onOutline?.((e) => {
+        if (compileWatch.core === core && !compileWatch.released && Array.isArray(e?.entries)) compileWatch.outline = e.entries;
+      });
+      // "busy" lasts as long as the worker is working, a whole compilation included.
+      core.onStatus((s) => {
+        if (compileWatch.core !== core) return;
+        if (s?.status === "busy") compileWatch.busySince ||= performance.now();
+        else if (s?.status === "idle") compileWatch.busySince = 0;
+      });
+    }
+    return { ctx, core };
+  }
+
+  /** The file the app previews (its main file), by name, or null. */
+  function previewedPath(ctx) {
+    try {
+      const world = ctx.compiler.world;
+      const files = world.files.get();
+      const id = world.previewed.get();
+      return files.getById?.(id)?.name ?? [...files.byName].find(([, f]) => f.id === id)?.[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Tells the compiler whether it has its main file, if that changed. */
+  function syncMain() {
+    const w = watchedCompiler();
+    const want = holding();
+    if (!w || want === compileWatch.released) return;
+    const setMain = w.core[ORIGINAL_SET_MAIN];
+    if (want) {
+      compileWatch.released = true;
+      setMain.call(w.core, null, true).catch?.(() => {});
+    } else {
+      const path = previewedPath(w.ctx);
+      if (!path) return;
+      compileWatch.released = false;
+      setMain.call(w.core, path).catch?.(() => {});
+    }
+  }
+
+  let typingTimer = 0;
+  function holdWhileTyping() {
+    clearTimeout(typingTimer);
+    if (!compileWatch.typing) {
+      compileWatch.typing = true;
+      syncMain();
+    }
+    typingTimer = setTimeout(() => {
+      compileWatch.typing = false;
+      syncMain();
+    }, TYPING_DELAY_MS);
+  }
+
+  /** Battery saver's holds: while the page is hidden, and while typing. */
+  function syncBatteryHolds() {
+    compileWatch.hidden = battery && document.hidden;
+    if (!battery) {
+      clearTimeout(typingTimer);
+      compileWatch.typing = false;
+    }
+    syncMain();
+  }
+  document.addEventListener("visibilitychange", syncBatteryHolds);
+
+  function setPreviewPaused(paused, { announce = true } = {}) {
+    const w = watchedCompiler();
+    if (!w) return toast("The compiler of this project is not available.", "error");
+    if (paused === compileWatch.paused) return;
+    compileWatch.paused = paused;
+    syncMain();
+    if (announce)
+      toast(paused ? "Preview paused: edits are kept, nothing is compiled until you resume." : "Preview resumed.", "info");
+    updateCompileBox();
+  }
+
+  async function cancelCompilation() {
+    const w = watchedCompiler();
+    if (!w || compileWatch.cancelling) return;
+    if (typeof w.ctx.compiler.restartCore !== "function") return toast("This version of typst.app cannot cancel a compilation.", "error");
+    compileWatch.cancelling = true;
+    compileWatch.paused = true; // the new compiler starts without a main file
+    updateCompileBox();
+    try {
+      await w.ctx.compiler.restartCore();
+      toast("Compilation cancelled. The preview is paused until you resume it.", "info", 6000);
+    } catch {
+      toast("The compiler could not be restarted. Reload the page if it stays busy.", "error", 8000);
+    } finally {
+      compileWatch.cancelling = false;
+      compileWatch.busySince = 0;
+      updateCompileBox();
+    }
+  }
+
+  /** "Compiling… Cancel" after 3 s, or "Preview paused · Resume", over the preview. */
+  function updateCompileBox() {
+    const host = document.querySelector('[class*="_previewPane_"]');
+    const busyFor = compileWatch.busySince ? performance.now() - compileWatch.busySince : 0;
+    const state = compileWatch.cancelling
+      ? "cancelling"
+      : compileWatch.paused
+        ? "paused"
+        : busyFor > LONG_COMPILE_MS
+          ? "busy"
+          : null;
+    if (!state || !host?.offsetParent) {
+      compileWatch.box?.remove();
+      compileWatch.box = null;
+      return;
+    }
+    const c = uiColors();
+    let box = compileWatch.box;
+    if (!box || box.parentElement !== host) {
+      box?.remove();
+      box = compileWatch.box = h("div", {
+        [ATTR]: "compile-box",
+        role: "status",
+        style: {
+          position: "absolute",
+          left: "50%",
+          bottom: "18px",
+          transform: "translateX(-50%)",
+          zIndex: "30",
+          display: "flex",
+          alignItems: "center",
+          gap: "12px",
+          padding: "8px 10px 8px 14px",
+          borderRadius: "8px",
+          font: "13px/1.3 system-ui, sans-serif",
+          boxShadow: "0 4px 18px rgba(0,0,0,.25)",
+          whiteSpace: "nowrap",
+        },
+      });
+      if (getComputedStyle(host).position === "static") host.style.position = "relative";
+      host.appendChild(box);
+    }
+    Object.assign(box.style, { background: c.bg, color: c.fg, border: `1px solid ${c.line}` });
+    const key = state === "busy" ? `busy${Math.floor(busyFor / 1000)}` : state;
+    if (box.dataset.state === key) return;
+    box.dataset.state = key;
+    const label =
+      state === "busy"
+        ? `Compiling… ${Math.floor(busyFor / 1000)} s`
+        : state === "cancelling"
+          ? "Cancelling…"
+          : "Preview paused";
+    const button =
+      state === "busy"
+        ? makeButton(c, "Cancel", false, cancelCompilation)
+        : state === "paused"
+          ? makeButton(c, "Resume", true, () => setPreviewPaused(false))
+          : null;
+    if (button) Object.assign(button.style, { padding: "4px 12px" });
+    box.title =
+      state === "busy"
+        ? "Cancel restarts Typst's compiler and pauses the preview, so it does not start again on the same text"
+        : state === "paused"
+          ? "Edits are kept; the preview compiles again when you resume"
+          : "";
+    box.replaceChildren(h("span", {}, label), ...(button ? [button] : []));
+  }
+
+  // --- Improve panel: Ignore warnings in packages ----------------------------
+  // The panel and the badge on its sidebar button both come from
+  // ui.diagnostics.live, which the app fills from the compiler with
+  // ui.updateSlice(). A warning from a package carries `package` (the app's
+  // own isPackageWarning()). Ignored, they are taken out of that list as it is
+  // stored: they leave the badge and the panel's counts, and Typst's "Show
+  // warnings in packages" disappears with nothing left to show. Our check,
+  // under it (or in its place), brings them back.
+  const IGNORE_PKG_WARNINGS_KEY = "typstext:ignore-package-warnings";
+  let ignorePkgWarnings = false;
+  try {
+    ignorePkgWarnings = localStorage.getItem(IGNORE_PKG_WARNINGS_KEY) === "1";
+  } catch {
+    // storage unavailable: off
+  }
+  const pkgWarnings = { ui: null, raw: null, count: 0 };
+  const isPackageWarning = (d) => d?.package != null && d.severity === "warning";
+  const DIAG_HOOK = Symbol("typstext-diagnostics");
+
+  function hookDiagnostics() {
+    const ui = editorCtx()?.ui;
+    if (!ui || typeof ui.updateSlice !== "function" || typeof ui.get !== "function") return;
+    if (pkgWarnings.ui !== ui) Object.assign(pkgWarnings, { ui, raw: null, count: 0 });
+    if (ui[DIAG_HOOK]) return;
+    ui[DIAG_HOOK] = true;
+    const update = ui.updateSlice;
+    ui.updateSlice = function (fn, ...rest) {
+      if (typeof fn !== "function") return update.call(this, fn, ...rest);
+      return update.call(
+        this,
+        (state) => {
+          const next = fn(state);
+          const live = next?.diagnostics?.live;
+          // Only a new list from the compiler; the rest pass ours through.
+          if (next === state || !Array.isArray(live) || live === state?.diagnostics?.live) return next;
+          pkgWarnings.raw = live;
+          pkgWarnings.count = live.filter(isPackageWarning).length;
+          if (!ignorePkgWarnings || !pkgWarnings.count) return next;
+          return { ...next, diagnostics: { ...next.diagnostics, live: live.filter((d) => !isPackageWarning(d)) } };
+        },
+        ...rest,
+      );
+    };
+    // The list already stored, through the hook.
+    try {
+      const live = ui.get().diagnostics?.live;
+      if (Array.isArray(live)) ui.updateSlice((s) => ({ diagnostics: { ...s.diagnostics, live: live.slice() } }));
+    } catch {
+      // the next compilation fills it
+    }
+  }
+
+  function setIgnorePkgWarnings(value) {
+    ignorePkgWarnings = value;
+    try {
+      localStorage.setItem(IGNORE_PKG_WARNINGS_KEY, value ? "1" : "0");
+    } catch {
+      // lasts until the page is reloaded
+    }
+    const { ui, raw } = pkgWarnings;
+    if (ui && raw) {
+      try {
+        ui.updateSlice((s) => ({ diagnostics: { ...s.diagnostics, live: raw.slice() } }));
+      } catch {
+        // the next compilation applies it
+      }
+    }
+    injectIgnorePkgWarnings();
+  }
+
+  /** Class names of Typst's checkbox row, from its stylesheet (its own row may be gone). */
+  let checkboxClasses = null;
+  function typstCheckboxClasses() {
+    if (checkboxClasses) return checkboxClasses;
+    const shown = document.querySelector('[class*="_showPackageWarnings_"]');
+    if (shown) return (checkboxClasses = shown.className);
+    // Its two classes: Checkbox's own (_checkbox_…) and the panel's spacing.
+    const found = {};
+    for (const sheet of document.styleSheets) {
+      let rules = null;
+      try {
+        rules = sheet.cssRules;
+      } catch {
+        continue; // a stylesheet of another origin
+      }
+      for (const r of rules ?? []) {
+        const m = /^\.(_(checkbox|showPackageWarnings)_[a-z0-9]+_\d+)$/.exec(r.selectorText ?? "");
+        if (m) found[m[2]] ??= m[1];
+      }
+    }
+    const classes = [found.checkbox, found.showPackageWarnings].filter(Boolean);
+    return classes.length === 2 ? (checkboxClasses = classes.join(" ")) : null;
+  }
+
+  const IGNORE_ROW = `${ATTR}-ignore-pkg-warnings`;
+  function injectIgnorePkgWarnings() {
+    const panel = document.querySelector('[class*="_improvePanel_"]');
+    const content = panel?.querySelector(':scope > [class*="_content_"]');
+    let row = document.getElementById(IGNORE_ROW);
+    if (!content || !pkgWarnings.count) return row?.remove();
+    const theirs = content.querySelector('[class*="_showPackageWarnings_"]')?.parentElement;
+    if (!row) {
+      row = h("div", { id: IGNORE_ROW, [ATTR]: "ignore-package-warnings" });
+      const box = h("div", {});
+      const input = h("input", { type: "checkbox", id: `${IGNORE_ROW}-input` });
+      input.addEventListener("change", () => setIgnorePkgWarnings(input.checked));
+      const label = h("label", { htmlFor: `${IGNORE_ROW}-input` });
+      box.append(input, h("p", {}, label));
+      row.append(box);
+    }
+    const box = row.firstElementChild;
+    const classes = typstCheckboxClasses();
+    if (classes) box.className = classes;
+    else Object.assign(box.style, { display: "flex", alignItems: "center", gap: "6px", padding: "4px 12px", fontSize: "12px" });
+    box.title = "Ignored, they leave the panel and the badge on its button. Typst Web Extras.";
+    const input = box.querySelector("input");
+    input.checked = ignorePkgWarnings;
+    const text = `Ignore warnings in packages (${pkgWarnings.count})`;
+    const label = box.querySelector("label");
+    if (label.textContent !== text) label.textContent = text;
+    // Under Typst's check; without it, under the Typst group, else first.
+    // The group headers are buttons (_groupHeader_) with an icon and a title
+    // (_title_); Typst's (the compiler's) is the first one.
+    const groupRows = [...content.children].filter((c) => c !== row && c.querySelector('[class*="_groupHeader_"]'));
+    const typstGroup =
+      groupRows.find((c) => c.querySelector('[class*="_groupHeader_"] [class*="_title_"]')?.textContent.trim() === "Typst") ?? groupRows[0];
+    const after = theirs ?? typstGroup;
+    if (after) {
+      if (after.nextElementSibling !== row) after.after(row);
+    } else if (content.firstElementChild !== row) content.prepend(row);
+  }
+
+  // Last: applyBatterySaver() uses the compile watch above.
+  if (battery) applyBatterySaver();
+  if (batteryMode === "auto") watchPower();
+
+  setInterval(() => {
+    if (currentProjectId() === null) return;
+    watchedCompiler();
+    updateCompileBox();
+    injectQualityControl();
+    hookDiagnostics();
+    injectIgnorePkgWarnings();
+  }, 500);
 
   function setExtra(id, value) {
     extras = { ...extras, [id]: value };
@@ -3533,7 +4295,7 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     if (!anyExtra()) return cm.Decoration.none;
     const { state } = view;
     const sel = state.selection.main;
-    const flags = EDITOR_EXTRAS.map((x) => (extras[x.id] ? 1 : 0)).join("");
+    const flags = EDITOR_EXTRAS.map((x) => (extraOn(x.id) ? 1 : 0)).join("");
     const key = [flags, state.doc, sel.anchor, sel.head, view.viewport.from, view.viewport.to, view.defaultCharacterWidth, view.hasFocus];
     if (cache.key && key.every((k, i) => k === cache.key[i])) return cache.set;
     cache.key = key;
@@ -3546,6 +4308,7 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
   }
 
   function buildExtras(view, cm) {
+    const extras = activeExtras(); // as they apply now (Battery saver)
     const { Decoration } = cm;
     const { state } = view;
     const doc = state.doc;
@@ -3659,22 +4422,26 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     const tick = ref?.querySelector(":scope > svg");
     ul.replaceChildren(
       ...EDITOR_EXTRAS.map((x) => {
-        const on = Boolean(extras[x.id]);
+        const off = batterySaver() && BATTERY_OFF_EXTRAS.has(x.id);
+        const on = extraOn(x.id);
         const li = h("li", {
           className: itemClass,
           role: "menuitemcheckbox",
           "aria-checked": String(on),
+          "aria-disabled": String(off),
           tabIndex: -1,
           "data-selected": "false",
-          title: x.hint,
+          title: off ? BATTERY_HINT : x.hint,
           [ATTR]: `extra-${x.id}`,
         });
+        if (off) li.style.opacity = "0.5";
         if (on && checkedClass) li.classList.add(checkedClass);
         if (on && tick) li.append(tick.cloneNode(true));
         li.append(h("span", { className: innerClass }, x.label));
-        li.addEventListener("mouseenter", () => li.setAttribute("data-selected", "true"));
+        li.addEventListener("mouseenter", () => li.setAttribute("data-selected", String(!off)));
         li.addEventListener("mouseleave", () => li.setAttribute("data-selected", "false"));
         li.addEventListener("click", () => {
+          if (off) return;
           setExtra(x.id, !extras[x.id]);
           buildExtrasItems(ul, mainUl, itemClass, innerClass);
         });
@@ -3786,6 +4553,8 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
       label: "Show cursor paragraph in preview",
       after: "Show both panels",
       checked: () => cursorPara,
+      enabled: () => !batterySaver(),
+      disabledHint: () => BATTERY_HINT,
       run: () => setCursorPara(!cursorPara),
     },
     {
@@ -3813,8 +4582,28 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
       id: "smooth-preview",
       label: "Smooth page loading in preview",
       after: "Show both panels",
-      checked: () => smoothPreview,
+      checked: () => smoothOn(),
+      enabled: () => !battery,
+      disabledHint: () => BATTERY_HINT,
       run: () => applySmoothPreview(!smoothPreview),
+    },
+    {
+      id: "pause-preview",
+      label: "Pause preview",
+      projectOnly: true,
+      after: "Show both panels",
+      hint: "Stops compiling while you edit; the preview keeps its last pages until you resume",
+      checked: () => compileWatch.paused,
+      run: () => setPreviewPaused(!compileWatch.paused),
+    },
+    {
+      id: "battery-saver",
+      label: "Battery saver",
+      projectOnly: true,
+      after: "Show both panels",
+      hint: "Lower preview resolution; compiles when you stop typing and not while the page is hidden; page pre-loading, cursor paragraph, word highlight and rainbow brackets off. To turn it on by itself on battery: the resolution button on the preview's toolbar",
+      checked: () => battery, // also when "When on battery" turned it on
+      run: () => setBatteryMode(battery ? "off" : "on"),
     },
   ];
 
@@ -5013,8 +5802,12 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     else if (ctx.mode === "markup") specific = textEntries(view, pos);
     else specific = codeEntries(view, ctx);
     const comment = editorToolbarButton(view.dom, "Add comment");
+    // Names: in code and math, not inside strings, comments or raw text.
+    const named = !ctx.token && ctx.mode !== "markup" && identifierAt(view.state, pos);
     return [
       ...specific,
+      named && { separator: true },
+      named && { label: "Go to definition", hint: `Shows where ${named.name} is defined, without leaving this file`, keepFocus: true, run: () => goToDefinition(view, pos) },
       { separator: true },
       { label: "Cut", keybind: `${MOD_KEY}-X`, disabled: ro || empty, run: () => clipboardAction(view, "cut") },
       { label: "Copy", keybind: `${MOD_KEY}-C`, disabled: empty, run: () => clipboardAction(view, "copy") },
@@ -5054,6 +5847,509 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     },
     true,
   );
+
+  // ---------------------------------------------------------------------------
+  // Go to definition and problem navigation
+  // ---------------------------------------------------------------------------
+  // Both ask the app's compiler (see docs/typst-app-api.md). definition(path,
+  // cursor, side) answers {kind: "source", path, pos} (a project file, or a
+  // file inside a package, then without saying which package and with an
+  // unreliable pos) or {kind: "url", url} (Typst's documentation). The
+  // definition is shown in a dialog, so the user keeps their place: the code
+  // around it, or the documentation page. Problems are the app's live
+  // diagnostics (ui.diagnostics.live: {severity, path, range, message}).
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /** The project's files by path: Map<path, {id, doc: Y.Doc}> (empty if unknown). */
+  function projectFiles() {
+    try {
+      const files = editorCtx()?.compiler?.world?.files?.get?.();
+      return files?.byName instanceof Map ? files.byName : new Map();
+    } catch {
+      return new Map();
+    }
+  }
+
+  function projectFileText(file) {
+    try {
+      const text = file?.doc?.getText?.("text")?.toString();
+      return typeof text === "string" ? text : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Opens a project file in the editor and selects [from, to). */
+  async function revealInProject(path, from, to = from) {
+    const file = projectFiles().get(path);
+    const ui = editorCtx()?.ui;
+    if (!file || typeof ui?.setSlice !== "function") return toast(`Could not open ${path}.`, "error");
+    let view = getEditorView();
+    if (activeTypstPath() !== path) {
+      const before = view;
+      ui.setSlice({ activeFile: file.id });
+      // The app replaces the editor: wait for the new one.
+      for (let i = 0; i < 80; i++) {
+        await wait(25);
+        view = getEditorView();
+        if (view && view !== before && view.dom.isConnected) break;
+      }
+    }
+    if (!view) return;
+    const len = view.state.doc.length;
+    const a = Math.max(0, Math.min(from, len));
+    const b = Math.max(a, Math.min(to, len));
+    view.dispatch({ selection: { anchor: a, head: b }, scrollIntoView: true });
+    view.focus();
+  }
+
+  /** The identifier around `pos`: {from, to, name} or null. */
+  function identifierAt(state, pos) {
+    const line = state.doc.lineAt(pos);
+    const text = line.text;
+    let s = pos - line.from;
+    let e = s;
+    while (s > 0 && isIdentChar(text[s - 1])) s--;
+    while (e < text.length && isIdentChar(text[e])) e++;
+    while (s < e && !isIdentStart(text[s])) s++; // a name starts with a letter or _
+    while (e > s && text[e - 1] === "-") e--; // and does not end with -
+    return e > s ? { from: line.from + s, to: line.from + e, name: text.slice(s, e) } : null;
+  }
+
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  /** Offset of `let <name>` in Typst source, or -1. */
+  function findLet(text, name) {
+    const m = new RegExp(`(^|[^\\p{L}\\p{N}_-])let\\s+${escapeRe(name)}(?![\\p{L}\\p{N}_-])`, "mu").exec(text);
+    return m ? m.index + m[1].length : -1;
+  }
+
+  async function goToDefinition(view, pos) {
+    const core = editorCtx()?.compiler?.core;
+    const path = activeTypstPath();
+    const word = identifierAt(view.state, pos);
+    if (typeof core?.definition !== "function" || !path) return toast("Go to definition is not available here.", "error");
+    if (!word) return toast("Put the cursor on a name.", "info");
+    let def = null;
+    try {
+      def = await core.definition(path, word.from, 1);
+    } catch {
+      // no answer: same as no definition
+    }
+    if (def?.kind === "url" && typeof def.url === "string" && def.url.startsWith("/")) return showDocsDialog(word.name, def.url);
+    if (def?.kind !== "source" || typeof def.path !== "string") return toast(`No definition found for ${word.name}.`, "info");
+
+    const file = projectFiles().get(def.path);
+    const text = file ? projectFileText(file) : null;
+    if (text !== null) {
+      let at = Number.isInteger(def.pos) && def.pos < text.length ? def.pos : findLet(text, word.name);
+      const spans = await highlightSource(text, def.path);
+      return showDefinitionDialog({ name: word.name, path: def.path, text, at: Math.max(at, 0), open: true, spans });
+    }
+    // In a package: the answer does not say which one, so look for the file
+    // in the packages this document imports.
+    const busy = toast(`Looking for ${word.name} in the imported packages…`, "info", 0);
+    try {
+      const pkgs = findPackages(view.state.doc.toString());
+      const found = await Promise.all(
+        pkgs.map(async (p) => {
+          try {
+            const files = await packageFiles(p.namespace, p.name, p.version);
+            const f = files.find((x) => x.path === def.path);
+            return f ? { pkg: p, text: new TextDecoder().decode(f.data) } : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const hits = found.filter(Boolean);
+      const hit = hits.find((x) => findLet(x.text, word.name) >= 0) ?? hits[0];
+      busy.remove?.();
+      if (!hit) return toast(`${word.name} is defined in ${def.path}, inside a package.`, "info", 6000);
+      const spans = await highlightSource(hit.text, null);
+      showDefinitionDialog({
+        name: word.name,
+        path: def.path,
+        pkg: `@${hit.pkg.namespace}/${hit.pkg.name}:${hit.pkg.version}`,
+        text: hit.text,
+        at: Math.max(findLet(hit.text, word.name), 0),
+        open: false,
+        spans,
+      });
+    } finally {
+      busy.remove?.();
+    }
+  }
+
+  // --- Syntax colours for the definition dialog --------------------------------
+  // The app colours code with Typst's highlighter, whose tags it styles with
+  // global classes (.typ-func, .typ-str…, with the theme's colour variables).
+  // For project files the compiler highlights them itself (core.highlight:
+  // [from, to, tag] triples, UTF-16 offsets, tag names from core.tags()). The
+  // compiler cannot read package files, so for those the tree from typstyle's
+  // parser (the same typst-syntax) is tagged here with the rules of
+  // typst-syntax's highlight.rs.
+
+  /** Reads a Rust debug string literal starting at s[i] === '"': [value, index after it]. */
+  function readRustString(s, i) {
+    let out = "";
+    for (i++; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '"') return [out, i + 1];
+      if (ch !== "\\") {
+        out += ch;
+        continue;
+      }
+      const e = s[++i];
+      if (e === "n") out += "\n";
+      else if (e === "t") out += "\t";
+      else if (e === "r") out += "\r";
+      else if (e === "0") out += "\0";
+      else if (e === "u" && s[i + 1] === "{") {
+        const end = s.indexOf("}", i);
+        out += String.fromCodePoint(parseInt(s.slice(i + 2, end), 16));
+        i = end;
+      } else out += e; // \\ \" \'
+    }
+    throw new Error("unterminated string");
+  }
+
+  /** Leaves of typstyle's parse() dump, with offsets and parents: {kind, text, from, to, parent, i}[]. */
+  function syntaxLeaves(dump) {
+    const root = { kind: "Root", children: [], parent: null };
+    const stack = [root];
+    const leaves = [];
+    let pos = 0;
+    const addLeaf = (kind, text) => {
+      const leaf = { kind, text, from: pos, to: pos + text.length, parent: stack.at(-1), i: leaves.length };
+      pos = leaf.to;
+      stack.at(-1).children.push(leaf);
+      leaves.push(leaf);
+    };
+    for (const raw of dump.split("\n")) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (line === "]," || line === "]") {
+        stack.pop();
+        continue;
+      }
+      const inner = /^(\w+): \d+ \[(\])?,?$/.exec(line);
+      if (inner) {
+        const node = { kind: inner[1], children: [], parent: stack.at(-1) };
+        stack.at(-1).children.push(node);
+        if (!inner[2]) stack.push(node);
+        continue;
+      }
+      const leaf = /^(\w+): (?=")/.exec(line);
+      if (leaf) {
+        addLeaf(leaf[1], readRustString(line, leaf[0].length)[0]);
+        continue;
+      }
+      if (line.startsWith("Error: { text: ")) {
+        addLeaf("Error", readRustString(line, "Error: { text: ".length)[0]);
+        continue;
+      }
+      throw new Error(`unexpected syntax dump line: ${line.slice(0, 40)}`);
+    }
+    return leaves;
+  }
+
+  const SYNTAX_TAGS = {
+    LineComment: "comment",
+    BlockComment: "comment",
+    Escape: "escape",
+    Shorthand: "escape",
+    Linebreak: "escape",
+    MathShorthand: "escape",
+    Link: "link",
+    Label: "label",
+    RefMarker: "ref",
+    ListMarker: "marker",
+    EnumMarker: "marker",
+    TermMarker: "marker",
+    Dollar: "math-delim",
+    MathAlignPoint: "math-op",
+    Root: "math-op",
+    Hat: "math-op",
+    Prime: "math-op",
+    Int: "num",
+    Float: "num",
+    Numeric: "num",
+    Str: "str",
+    Error: "error",
+  };
+  for (const k of ["LeftBrace", "RightBrace", "LeftBracket", "RightBracket", "LeftParen", "RightParen", "Comma", "Semicolon", "Colon", "Dot"])
+    SYNTAX_TAGS[k] = "punct";
+  for (const k of ["Plus", "Minus", "Eq", "EqEq", "ExclEq", "Lt", "LtEq", "Gt", "GtEq", "PlusEq", "HyphEq", "StarEq", "SlashEq", "Dots", "Arrow"])
+    SYNTAX_TAGS[k] = "op";
+  for (const k of ["Not", "And", "Or", "None", "Auto", "Let", "Set", "Show", "Context", "If", "Else", "For", "In", "While", "Break", "Continue", "Return", "Import", "Include", "As", "Bool"])
+    SYNTAX_TAGS[k] = "key";
+  // Markup that styles everything inside it (extra classes on its leaves).
+  const SYNTAX_SPANS = { Strong: "strong", Emph: "emph", Heading: "heading", Raw: "raw", Link: "link", Label: "label", Ref: "ref" };
+
+  function leftmostLeaf(node) {
+    while (node.children) {
+      if (!node.children.length) return null;
+      node = node.children[0];
+    }
+    return node;
+  }
+
+  /** The tag typst-syntax gives a leaf, or null. */
+  function leafTag(leaf, leaves) {
+    const parent = leaf.parent?.kind;
+    switch (leaf.kind) {
+      case "Ident":
+      case "MathIdent":
+        return identTag(leaf, leaves);
+      case "Hash": {
+        const siblings = leaf.parent.children;
+        const next = siblings[siblings.indexOf(leaf) + 1];
+        const first = next && leftmostLeaf(next);
+        return first ? leafTag(first, leaves) : null;
+      }
+      case "Star":
+        return parent === "Strong" ? null : "op";
+      case "Underscore":
+        return parent === "MathAttach" ? "math-op" : null;
+      case "Slash":
+        return parent === "MathFrac" ? "math-op" : "op";
+      default:
+        return SYNTAX_TAGS[leaf.kind] ?? null;
+    }
+  }
+
+  function identTag(leaf, leaves) {
+    const next = leaves[leaf.i + 1];
+    if (
+      next &&
+      next.from === leaf.to &&
+      ((next.kind === "LeftParen" && (next.parent.kind === "Args" || next.parent.kind === "Params")) ||
+        (next.kind === "LeftBracket" && next.parent.kind === "ContentBlock"))
+    )
+      return "func";
+    if (leaf.kind === "MathIdent") return "pol";
+    let ancestor = leaf;
+    while (ancestor.parent?.kind === "FieldAccess") ancestor = ancestor.parent;
+    if (ancestor.parent?.kind === "ShowRule" && (next?.kind === "Colon" || leaves[leaf.i - 1]?.kind === "Colon")) return "func";
+    const first = leftmostLeaf(ancestor);
+    if (first && leaves[first.i - 1]?.kind === "Hash") return "pol";
+    const prev = leaves[leaf.i - 1];
+    if (prev?.kind === "Dot") {
+      const before = leaves[prev.i - 1];
+      if (before && (before.kind === "Ident" || before.kind === "MathIdent")) return identTag(before, leaves);
+    }
+    return null;
+  }
+
+  /** [from, to, "typ-x typ-y"] for the source of `dump`. */
+  function tagSyntax(dump) {
+    const leaves = syntaxLeaves(dump);
+    const out = [];
+    for (const leaf of leaves) {
+      const classes = [];
+      const own = leafTag(leaf, leaves);
+      if (own) classes.push(own);
+      for (let n = leaf.parent; n; n = n.parent) {
+        const span = SYNTAX_SPANS[n.kind];
+        if (span && !classes.includes(span)) classes.push(span);
+      }
+      if (classes.length) out.push([leaf.from, leaf.to, classes.map((t) => `typ-${t}`).join(" ")]);
+    }
+    return out;
+  }
+
+  /** Coloured spans of a source: [from, to, className][] (empty if it cannot). */
+  async function highlightSource(text, projectPath) {
+    const core = editorCtx()?.compiler?.core;
+    if (projectPath && typeof core?.highlight === "function" && typeof core.tags === "function") {
+      try {
+        const [{ data }, { names }] = await Promise.all([core.highlight(projectPath), core.tags()]);
+        const out = [];
+        for (let i = 0; i + 2 < data.length; i += 3) if (names[data[i + 2]]) out.push([data[i], data[i + 1], names[data[i + 2]]]);
+        return out;
+      } catch {
+        // falls back to the parser
+      }
+    }
+    try {
+      return tagSyntax(await callExtension("syntaxTree", { text }, 20000));
+    } catch {
+      return [];
+    }
+  }
+
+  /** The line's text as nodes, coloured with the spans that touch it. */
+  function colouredLine(text, lineFrom, spans, startIndex) {
+    const lineTo = lineFrom + text.length;
+    const nodes = [];
+    let pos = lineFrom;
+    let i = startIndex;
+    while (i < spans.length && spans[i][1] <= lineFrom) i++;
+    for (let j = i; j < spans.length && spans[j][0] < lineTo; j++) {
+      const from = Math.max(spans[j][0], lineFrom);
+      const to = Math.min(spans[j][1], lineTo);
+      if (from < pos || to <= from) continue; // overlapping spans: the first wins
+      if (from > pos) nodes.push(text.slice(pos - lineFrom, from - lineFrom));
+      nodes.push(h("span", { className: spans[j][2] }, text.slice(from - lineFrom, to - lineFrom)));
+      pos = to;
+    }
+    if (pos < lineTo) nodes.push(text.slice(pos - lineFrom));
+    return { nodes, next: i };
+  }
+
+  const DEF_CONTEXT_LINES = 300; // shown around the definition in a long file
+
+  /** Read-only view of the code around a definition. */
+  function showDefinitionDialog({ name, path, pkg, text, at, open, spans = [] }) {
+    const { dialog, close, c } = openModal({ id: "definition", label: `Definition of ${name}`, width: "860px" });
+    const lines = text.split("\n");
+    let line = 0;
+    for (let i = 0, off = 0; i < lines.length; off += lines[i].length + 1, i++) {
+      if (off + lines[i].length >= at) {
+        line = i;
+        break;
+      }
+    }
+    const first = Math.max(0, line - DEF_CONTEXT_LINES);
+    const last = Math.min(lines.length, line + DEF_CONTEXT_LINES);
+    const mono = '13px/1.5 "JetBrains Mono", "Cascadia Mono", Consolas, monospace';
+    let target = null;
+    const rows = [];
+    spans.sort((a, b) => a[0] - b[0]);
+    let off = 0;
+    for (let i = 0; i < first; i++) off += lines[i].length + 1;
+    let spanIndex = 0;
+    for (let i = first; i < last; off += lines[i].length + 1, i++) {
+      const { nodes, next } = colouredLine(lines[i], off, spans, spanIndex);
+      spanIndex = next;
+      const row = h(
+        "div",
+        { style: { display: "flex", background: i === line ? c.head : "transparent" } },
+        h("span", { style: { color: c.muted, minWidth: "4ch", textAlign: "right", paddingRight: "12px", userSelect: "none", flex: "none" } }, String(i + 1)),
+        h("span", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, nodes.length ? nodes : " "),
+      );
+      if (i === line) target = row;
+      rows.push(row);
+    }
+    const code = h("div", { style: { font: mono, padding: "8px 16px 8px 4px", overflow: "auto", flex: "1", minHeight: "0" } }, rows);
+    dialog.append(
+      h(
+        "div",
+        { style: { padding: "14px 18px 10px", borderBottom: `1px solid ${c.line}` } },
+        h("div", { style: { fontWeight: "600", fontSize: "15px" } }, name),
+        h("div", { style: { color: c.muted, fontSize: "12px" } }, `${pkg ? `${pkg} · ` : ""}${path}:${line + 1}`),
+      ),
+      code,
+      h(
+        "div",
+        { style: { display: "flex", justifyContent: "flex-end", gap: "8px", padding: "10px 18px", borderTop: `1px solid ${c.line}` } },
+        open &&
+          makeButton(c, "Open file", false, () => {
+            close();
+            revealInProject(path, at, at + name.length);
+          }),
+        makeButton(c, "Close", true, close),
+      ),
+    );
+    dialog.style.height = "min(640px, 88vh)";
+    target?.scrollIntoView({ block: "center" });
+  }
+
+  const DOCS_CSS = (c) => `
+:host { all: initial; }
+.docs { font: 14px/1.55 system-ui, sans-serif; color: ${c.fg}; }
+h1 { font-size: 22px; margin: 0 0 12px; }
+h2 { font-size: 17px; margin: 22px 0 8px; }
+h3, h4 { font-size: 15px; margin: 18px 0 6px; }
+p, ul, ol { margin: 0 0 10px; }
+a { color: ${c.accent}; }
+code, pre { font: 12.5px/1.5 "JetBrains Mono", "Cascadia Mono", Consolas, monospace; }
+code { background: ${c.head}; padding: 1px 4px; border-radius: 4px; }
+pre { background: ${c.head}; padding: 10px 12px; border-radius: 6px; overflow: auto; margin: 0 0 10px; }
+pre code { background: none; padding: 0; }
+.previewed-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; margin: 0 0 12px; }
+.previewed-code img, img { max-width: 100%; background: #fff; border-radius: 4px; }
+table { border-collapse: collapse; margin: 0 0 12px; }
+th, td { border: 1px solid ${c.line}; padding: 4px 8px; text-align: left; vertical-align: top; }
+details summary { cursor: pointer; }
+svg { max-width: 18px; max-height: 18px; }
+`;
+
+  /** Typst's documentation page for a name of the standard library. */
+  async function showDocsDialog(name, docPath) {
+    const url = new URL(`/docs${docPath}`, location.origin);
+    if (!url.pathname.endsWith("/")) url.pathname += "/";
+    const { dialog, close, c } = openModal({ id: "definition", label: `Documentation of ${name}`, width: "860px" });
+    const host = h("div", { style: { overflow: "auto", flex: "1", minHeight: "0", padding: "16px 22px" } });
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.append(h("style", {}, DOCS_CSS(c)), h("div", { className: "docs" }, "Loading the documentation…"));
+    dialog.append(
+      host,
+      h(
+        "div",
+        { style: { display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "8px", padding: "10px 18px", borderTop: `1px solid ${c.line}` } },
+        h("a", { href: url.href, target: "_blank", rel: "noopener", style: { color: c.accent, marginRight: "auto" } }, "Open in a new tab"),
+        makeButton(c, "Close", true, close),
+      ),
+    );
+    dialog.style.height = "min(680px, 88vh)";
+    try {
+      // Same origin (typst.app sends X-Frame-Options: DENY, so no iframe): the
+      // page is parsed inertly and only its article is shown, without scripts.
+      const res = await fetch(url.href, { credentials: "omit" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const main = doc.querySelector("main");
+      if (!main) throw new Error("unexpected page");
+      main.querySelectorAll("script, style, link, iframe, object, embed, form, button, .breadcrumbs, [class*='tooltip']").forEach((el) => el.remove());
+      for (const el of main.querySelectorAll("*")) {
+        for (const attr of [...el.attributes]) if (/^on/i.test(attr.name)) el.removeAttribute(attr.name);
+        if (el.hasAttribute("href")) {
+          const abs = new URL(el.getAttribute("href"), url);
+          if (!/^https?:$/.test(abs.protocol)) el.removeAttribute("href");
+          else {
+            el.setAttribute("href", abs.href);
+            el.setAttribute("target", "_blank");
+            el.setAttribute("rel", "noopener");
+          }
+        }
+        if (el.hasAttribute("src")) el.setAttribute("src", new URL(el.getAttribute("src"), url).href);
+        el.removeAttribute("srcset");
+      }
+      const box = shadow.querySelector(".docs");
+      box.replaceChildren(...[...main.childNodes].map((n) => document.importNode(n, true)));
+    } catch (err) {
+      shadow.querySelector(".docs").textContent = `Could not load the documentation (${err.message}).`;
+    }
+  }
+
+  /** Errors and warnings in project files, in file and position order. */
+  function currentProblems() {
+    let live;
+    try {
+      live = editorCtx()?.ui?.get?.()?.diagnostics?.live;
+    } catch {
+      live = null;
+    }
+    const files = projectFiles();
+    return (Array.isArray(live) ? live : [])
+      .filter((d) => (d?.severity === "error" || d?.severity === "warning") && files.has(d.path) && Number.isInteger(d.range?.start))
+      .sort((a, b) => (a.path === b.path ? a.range.start - b.range.start : a.path < b.path ? -1 : 1));
+  }
+
+  async function goToProblem(step) {
+    const list = currentProblems();
+    if (!list.length) return toast("No errors or warnings.", "info");
+    const here = { path: activeTypstPath() ?? "", pos: getEditorView()?.state.selection.main.from ?? 0 };
+    const cmp = (d) => (d.path === here.path ? d.range.start - here.pos : d.path < here.path ? -1 : 1);
+    let i = step > 0 ? list.findIndex((d) => cmp(d) > 0) : list.findLastIndex((d) => cmp(d) < 0);
+    if (i === -1) i = step > 0 ? 0 : list.length - 1; // wraps around
+    const d = list[i];
+    await revealInProject(d.path, d.range.start, Number.isInteger(d.range.end) ? d.range.end : d.range.start);
+    toast(`${d.severity === "error" ? "Error" : "Warning"} ${i + 1} of ${list.length}: ${d.message}`, d.severity === "error" ? "error" : "info", 6000);
+  }
 
   // ---------------------------------------------------------------------------
   // Folder cards on the dashboard

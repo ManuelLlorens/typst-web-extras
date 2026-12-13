@@ -5,7 +5,7 @@
 (() => {
   const REQ = "typstext:request";
   const RES = "typstext:response";
-  const ALLOWED_OPS = new Set(["format", "checkPackages", "packageVersions"]);
+  const ALLOWED_OPS = new Set(["format", "changelogLink", "syntaxTree"]);
 
   // Folder colours live in chrome.storage.sync (synced with the Chrome
   // profile) as { folderColors: { <Typst folder id>: <colour id> } }. Handled
