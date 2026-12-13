@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Typst Web Extras",
   "short_name": "TypstExtras",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Extras for the Typst web editor: typstyle formatting, package versions, context menu, folder colors, ZIP uploads, compact layout.",
   "homepage_url": "https://github.com/ManuelLlorens/typst-web-extras",
   "icons": {

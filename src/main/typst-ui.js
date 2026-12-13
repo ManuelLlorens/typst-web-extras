@@ -5807,7 +5807,13 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     return [
       ...specific,
       named && { separator: true },
-      named && { label: "Go to definition", hint: `Shows where ${named.name} is defined, without leaving this file`, keepFocus: true, run: () => goToDefinition(view, pos) },
+      named && {
+        label: "Go to definition",
+        hint: compileWatch.paused ? "Not while the preview is paused: Typst's compiler answers it. Resume the preview to use it." : `Shows where ${named.name} is defined, without leaving this file`,
+        disabled: compileWatch.paused,
+        keepFocus: true,
+        run: () => goToDefinition(view, pos),
+      },
       { separator: true },
       { label: "Cut", keybind: `${MOD_KEY}-X`, disabled: ro || empty, run: () => clipboardAction(view, "cut") },
       { label: "Copy", keybind: `${MOD_KEY}-C`, disabled: empty, run: () => clipboardAction(view, "copy") },
@@ -5931,6 +5937,7 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     const word = identifierAt(view.state, pos);
     if (typeof core?.definition !== "function" || !path) return toast("Go to definition is not available here.", "error");
     if (!word) return toast("Put the cursor on a name.", "info");
+    if (compileWatch.paused) return toast("Go to definition needs the preview: resume it first.", "info");
     let def = null;
     try {
       def = await core.definition(path, word.from, 1);
@@ -6034,11 +6041,13 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
         stack.pop();
         continue;
       }
-      const inner = /^(\w+): \d+ \[(\])?,?$/.exec(line);
+      // An inner node: "Kind: len [" opens it, "Kind: len []," or, when empty
+      // (the Markup of `[]`), "Kind: 0," is complete on its line.
+      const inner = /^(\w+): \d+(?: \[(\])?)?,?$/.exec(line);
       if (inner) {
         const node = { kind: inner[1], children: [], parent: stack.at(-1) };
         stack.at(-1).children.push(node);
-        if (!inner[2]) stack.push(node);
+        if (line.includes("[") && !inner[2]) stack.push(node);
         continue;
       }
       const leaf = /^(\w+): (?=")/.exec(line);
@@ -6168,7 +6177,7 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
         const [{ data }, { names }] = await Promise.all([core.highlight(projectPath), core.tags()]);
         const out = [];
         for (let i = 0; i + 2 < data.length; i += 3) if (names[data[i + 2]]) out.push([data[i], data[i + 1], names[data[i + 2]]]);
-        return out;
+        if (out.length || !text.trim()) return out; // nothing: falls back to the parser
       } catch {
         // falls back to the parser
       }
