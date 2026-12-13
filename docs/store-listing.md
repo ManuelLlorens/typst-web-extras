@@ -1,4 +1,4 @@
-# Ficha de Chrome Web Store — Typst Web Extras 0.7.0
+# Ficha de Chrome Web Store — Typst Web Extras 0.8.0
 
 Textos listos para copiar en el panel de desarrollador (<https://chrome.google.com/webstore/devconsole>). Requisitos comprobados en developer.chrome.com el 2026-12-09.
 
@@ -6,7 +6,7 @@ Textos listos para copiar en el panel de desarrollador (<https://chrome.google.c
 
 ## Pestaña «Package»
 
-- ZIP: `dist/typst-web-extras-0.7.0.zip` (`npm run zip`).
+- ZIP: `dist/typst-web-extras-0.8.0.zip` (`npm run zip`).
 - El nombre, la versión, los iconos y el resumen salen del `manifest.json` y no se pueden editar en el panel.
 
 ## Pestaña «Store listing»
@@ -30,6 +30,9 @@ FORMATEAR CÓDIGO (Edit → Format, Shift+Alt+F)
 • Ordena los bloques de importaciones: primero los archivos del proyecto, luego tus paquetes (@local) y al final los de Typst Universe (@preview).
 • Se deshace con Ctrl+Z.
 
+IR A LOS ERRORES (Edit → Next problem, F8; Previous problem, Mayús+F8)
+• Recorre los errores y avisos de todos los archivos del proyecto, abriendo el archivo si hace falta y mostrando el mensaje.
+
 REVISAR ACTUALIZACIONES DE PAQUETES (Edit → Check package updates…)
 • Revisa los paquetes @preview y tus paquetes @local importados en el documento.
 • Informe con la versión usada, la más reciente, su fecha, la versión de Typst que requiere y un enlace a su registro de cambios.
@@ -49,6 +52,14 @@ EXTRAS DEL EDITOR (View → Editor extras)
 VISTA PREVIA SIN PARPADEOS (View → Smooth page loading in preview, activado por defecto)
 • Las páginas se generan un poco antes de que aparezcan al hacer scroll, así que ya están listas cuando llegan a la pantalla.
 • Mientras una página se genera se ve un marcador de carga, en lugar de otra página del documento.
+
+RESOLUCIÓN DE LA VISTA PREVIA, AHORRO DE BATERÍA Y PAUSA (botón en la barra de la vista previa; menú View)
+• Typst compila y dibuja en tu propio ordenador. Elige la resolución de la vista previa: Quality, Balanced, Speed o Draft; cuanto más baja, menos trabajo por página.
+• Battery saver: menos resolución, compila cuando dejas de escribir y no mientras la pestaña está oculta, y apaga las opciones más costosas de la extensión. Activado, desactivado o solo cuando el ordenador funciona con batería.
+• Pause preview: deja de compilar mientras escribes; Resume compila una vez. Una compilación que tarda más de 3 segundos se puede cancelar desde la vista previa.
+
+PANEL IMPROVE
+• Ignore warnings in packages: los avisos que vienen de los paquetes dejan de contar en el panel y en su indicador.
 
 EL CLIC EN LA VISTA PREVIA NO TE LLEVA AL CÓDIGO DE LA PLANTILLA (View → Preview click skips template code, desactivado por defecto)
 • Al hacer clic en la vista previa sobre algo que ha generado una plantilla o un paquete (una portada, un rótulo «Ejercicio 1»…), salta al texto más cercano del archivo abierto en el editor en vez de al código de la plantilla. Con Mayús+clic se mantiene el salto habitual de Typst.
@@ -72,6 +83,7 @@ MENÚ CONTEXTUAL DEL EDITOR (clic derecho en un archivo .typ; View → Editor co
 • En matemáticas: pasar a ecuación en bloque o en línea, envolver en frac, sqrt, vec, abs, norm o paréntesis, añadir una etiqueta <eq:…> y copiar como LaTeX (aproximado).
 • En el texto: negrita, cursiva, subrayado, resaltado, #text, títulos de nivel 1–4, listas y pasar a matemáticas.
 • Sobre una importación de paquete: ver sus versiones o revisar actualizaciones.
+• Sobre un nombre en código o matemáticas: Go to definition, en un cuadro de diálogo para no perder el sitio. Tu código se muestra coloreado alrededor de la definición, con un botón para abrir el archivo; el código de un paquete se busca en los paquetes que importa el documento; un nombre de la biblioteca estándar muestra su página de la documentación de Typst.
 • Siempre: cortar, copiar, pegar, formatear y mostrar en la vista previa. Mayús+clic derecho abre el menú del navegador.
 
 CARPETAS CON NOMBRE ENTERO Y COLOR (panel de proyectos; View → Folder names and colors)
@@ -120,14 +132,13 @@ Capturas de la 0.7.0, hechas con la extensión cargada desde `dist/build/` en ty
 
 **Propósito único:**
 
-> Ampliar el editor web de Typst (typst.app) con herramientas de edición: formatear el código Typst, revisar, comparar y actualizar las versiones de los paquetes importados y publicados, subir carpetas o archivos ZIP a la raíz del proyecto, ofrecer un menú contextual según el contenido, colores para las carpetas, un diseño más compacto, una vista previa sin parpadeos y hacer que el clic en la vista previa lleve al texto propio.
+> Ampliar el editor web de Typst (typst.app) con herramientas de edición: formatear el código Typst, revisar, comparar y actualizar las versiones de los paquetes importados y publicados, subir carpetas o archivos ZIP a la raíz del proyecto, ofrecer un menú contextual según el contenido (con ir a la definición), recorrer los errores y avisos, colores para las carpetas, un diseño más compacto, una vista previa sin parpadeos y hacer que el clic en la vista previa lleve al texto propio.
 
 **Justificación de permisos:**
 
 | Permiso | Justificación |
 |---|---|
 | Host `https://typst.app/*` (content scripts) | Añadir las opciones a los menús Edit, File y View y al panel Files del editor de Typst, aplicar los cambios en el documento abierto y leer de typst.app, con la sesión del usuario, sus propios paquetes @local y la copia del proyecto (solo para comparar, restaurar o hacer la copia de seguridad en el navegador). |
-| Host `https://packages.typst.org/*` | Descargar el índice público de paquetes de Typst Universe para saber cuál es la última versión de cada paquete importado. |
 | Host `https://raw.githubusercontent.com/*` | Comprobar si un paquete desactualizado publica un archivo CHANGELOG para enlazarlo en el informe. |
 | `storage` | Guardar el color que el usuario elige para cada carpeta del panel de proyectos (identificador interno de la carpeta → color) en `chrome.storage.sync`, para que se conserve y se sincronice con su perfil de Chrome. No se guarda nada más. |
 
@@ -158,5 +169,8 @@ La extensión solo actúa en https://typst.app (requiere una cuenta gratuita de 
 13. View → Floating outline: en un documento con títulos aparecen unas rayitas arriba a la izquierda de la vista previa; al pasar el ratón se ven los títulos y un clic lleva a cada uno.
 14. Clic derecho en el editor sobre $x^2$: aparece el menú «Math»; «Make block equation» lo cambia a $ x^2 $ y «Copy as LaTeX» copia x^{2}. Sobre texto normal aparece «Text» (Bold, Heading ›…). Mayús+clic derecho abre el menú del navegador.
 15. En el panel de proyectos (sin proyecto abierto), clic derecho en una carpeta: elige un color; la carpeta se tiñe en la cuadrícula y su icono en la lista (View → List view). «No color» lo quita. View → Folder names and colors desactiva estas mejoras.
+16. Barra de la vista previa → botón de resolución (a la derecha de «Show preview in popup»): elige Draft; las páginas se ven más borrosas. Al volver a Quality, nítidas. En el mismo menú, Battery saver → On deja los niveles en gris y muestra «(battery)».
+17. View → Pause preview: aparece una barra «Preview paused» sobre la vista previa; al editar el texto la vista previa no cambia; Resume la actualiza.
+18. En un documento cuyos paquetes dan avisos, el panel Improve muestra «Ignore warnings in packages»; al marcarlo desaparecen del panel y del indicador de su botón.
 File → Package versions… solo está activo en un proyecto publicado como paquete @local (File → Package project); en los demás aparece en gris a propósito.
 ```

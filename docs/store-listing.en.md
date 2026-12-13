@@ -1,4 +1,4 @@
-# Chrome Web Store listing — Typst Web Extras 0.7.0 (English)
+# Chrome Web Store listing — Typst Web Extras 0.8.0 (English)
 
 Copy-ready text for the developer dashboard (<https://chrome.google.com/webstore/devconsole>). Requirements checked on developer.chrome.com on 2026-12-09. Spanish version: [`store-listing.md`](store-listing.md).
 
@@ -6,7 +6,7 @@ Copy-ready text for the developer dashboard (<https://chrome.google.com/webstore
 
 ## "Package" tab
 
-- ZIP: `dist/typst-web-extras-0.7.0.zip` (`npm run zip`).
+- ZIP: `dist/typst-web-extras-0.8.0.zip` (`npm run zip`).
 - Name, version, icons and summary come from `manifest.json` and cannot be edited in the dashboard.
 
 ## "Store listing" tab
@@ -28,6 +28,9 @@ FORMAT CODE (Edit → Format, Shift+Alt+F)
 • Sorts import blocks: project files first, then your own packages (@local), then Typst Universe packages (@preview).
 • Undo with Ctrl+Z.
 
+GO TO ERRORS (Edit → Next problem, F8; Previous problem, Shift+F8)
+• Steps through the errors and warnings of every file in the project, opening the file when needed and showing the message.
+
 CHECK PACKAGE UPDATES (Edit → Check package updates…)
 • Checks the @preview packages and your own @local packages imported in the document.
 • Report with the version in use, the latest version, its release date, the Typst version it requires and a link to its changelog.
@@ -47,6 +50,14 @@ EDITOR EXTRAS (View → Editor extras)
 FLICKER-FREE PREVIEW (View → Smooth page loading in preview, on by default)
 • Pages are rendered just before they scroll into view, so they are ready when they reach the screen.
 • While a page is being rendered you see a loading placeholder instead of another page of the document.
+
+PREVIEW RESOLUTION, BATTERY SAVER AND PAUSE (button on the preview's toolbar; View menu)
+• Typst compiles and draws on your own computer. Pick the preview's resolution: Quality, Balanced, Speed or Draft; the lower, the less work per page.
+• Battery saver: lower resolution, compiles when you stop typing and not while the tab is hidden, and turns off the extension's costlier options. On, off, or by itself when the computer runs on battery.
+• Pause preview: stop compiling while you write; Resume compiles once. A compilation that takes more than 3 seconds can be cancelled from the preview.
+
+IMPROVE PANEL
+• Ignore warnings in packages: the warnings that come from packages stop counting in the panel and its badge.
 
 PREVIEW CLICKS SKIP TEMPLATE CODE (View → Preview click skips template code, off by default)
 • Clicking something a template or package generated in the preview (a cover, an "Exercise 1" label…) jumps to the nearest text of the file open in the editor instead of the template's code. Shift+click keeps Typst's usual jump.
@@ -70,6 +81,7 @@ EDITOR CONTEXT MENU (right-click in a .typ file; View → Editor context menu)
 • In math: switch between block and inline equation, wrap in frac, sqrt, vec, abs, norm or parentheses, add an <eq:…> label and copy as LaTeX (approximate).
 • In text: bold, italic, underline, highlight, #text, headings 1–4, lists and turn into math.
 • On a package import: see its versions or check for updates.
+• On a name in code or math: Go to definition, in a dialog so you keep your place. Your own code is shown coloured around the definition, with a button to open the file; a package's code is looked up in the packages the document imports; a standard-library name shows its page of Typst's documentation.
 • Always: cut, copy, paste, format and show in preview. Shift+right-click opens the browser's menu.
 
 FOLDERS WITH WHOLE NAMES AND COLORS (project list; View → Folder names and colors)
@@ -118,14 +130,13 @@ Options added by the extension are marked with a small blue dot.
 
 **Single purpose:**
 
-> Extend the Typst web editor (typst.app) with editing tools: format Typst code, check, compare and update the versions of imported and published packages, upload folders or ZIP files to the project root, offer a context menu that depends on the content, folder colors, a more compact layout and a flicker-free preview, and keep a click in the preview from jumping into template or package code instead of the user's own text.
+> Extend the Typst web editor (typst.app) with editing tools: format Typst code, check, compare and update the versions of imported and published packages, upload folders or ZIP files to the project root, offer a context menu that depends on the content (with go to definition), step through errors and warnings, folder colors, a more compact layout and a flicker-free preview, and keep a click in the preview from jumping into template or package code instead of the user's own text.
 
 **Permission justification:**
 
 | Permission | Justification |
 |---|---|
 | Host `https://typst.app/*` (content scripts) | Add the options to the Edit, File and View menus and the Files panel of the Typst editor, apply the changes to the open document, and read the user's own @local packages and project backup from typst.app with the user's existing session (only to compare, restore or make a safety copy in the browser). |
-| Host `https://packages.typst.org/*` | Download the public Typst Universe package index to find the latest version of each imported package. |
 | Host `https://raw.githubusercontent.com/*` | Check whether an outdated package publishes a CHANGELOG file, so it can be linked in the report. |
 | `storage` | Keep the color the user picks for each folder in the project list (internal folder ID → color) in `chrome.storage.sync`, so it persists and syncs with their Chrome profile. Nothing else is stored. |
 
@@ -156,5 +167,8 @@ The extension only runs on https://typst.app (a free Typst account is required; 
 13. View → Floating outline: in a document with headings, dashes appear at the top left of the preview; hovering them shows the headings and a click goes to each one.
 14. Right-click in the editor on $x^2$: a "Math" menu appears; "Make block equation" turns it into $ x^2 $ and "Copy as LaTeX" copies x^{2}. On plain text a "Text" menu appears (Bold, Heading ›…). Shift+right-click opens the browser's menu.
 15. In the project list (no project open), right-click a folder: pick a color; the folder is tinted in the grid and its icon in the list (View → List view). "No color" removes it. View → Folder names and colors turns these off.
+16. Preview toolbar → resolution button (right of "Show preview in popup"): choose Draft; the pages look blurrier. Back to Quality, sharp again. In the same menu, Battery saver → On greys the levels out and shows "(battery)".
+17. View → Pause preview: a "Preview paused" bar appears over the preview; edit the text and the preview does not change; Resume updates it.
+18. In a document whose packages emit warnings, the Improve panel shows "Ignore warnings in packages"; ticking it removes them from the panel and from the badge on its button.
 File → Package versions… is enabled only in a project published as a @local package (File → Package project); in other projects it is greyed out on purpose.
 ```

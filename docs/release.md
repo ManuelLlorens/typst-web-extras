@@ -1,5 +1,38 @@
 # Publicación — Typst Web Extras
 
+## 0.8.0 — estado a 2026-12-13
+
+**Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.0.zip`, SHA-256 `d7c4db20ef0731c1c75c9e822ccbc7c196c12d6485d0da35365a2a67ac1b081d`). Publicada en GitHub como release v0.8.0. **No enviada** a Chrome Web Store: se sube a mano cuando termine la revisión de la 0.7.0. Cambios en inglés: [`../CHANGELOG.md`](../CHANGELOG.md).
+
+### Cambios
+
+- **Sin permiso de acceso a `packages.typst.org`.** El índice de Typst Universe lo descarga la propia página de typst.app (el servidor lo permite, como hace la app) y la comparación se hace en la página. El service worker solo busca changelogs en `raw.githubusercontent.com` (operación `changelogLink`, con nombre y versión validados). Antes: operaciones `checkPackages` y `packageVersions` en el service worker.
+- **Go to definition** en el menú contextual (sobre un nombre en código o matemáticas), con la respuesta del compilador (`core.definition`). Se muestra en un cuadro de diálogo:
+  - código del proyecto: las líneas alrededor, coloreadas con `core.highlight` y las clases `.typ-*` de la app, y un botón «Open file» (`ui.setSlice({activeFile})`);
+  - código de un paquete: el archivo se busca en los paquetes que importa el documento (el compilador no dice de cuál es) y se colorea con el árbol de typstyle (`parse`, operación `syntaxTree`) y las reglas de `highlight.rs`;
+  - biblioteca estándar: la página de la documentación de typst.app, descargada y mostrada sin scripts en un shadow DOM (typst.app envía `X-Frame-Options: DENY`, así que no cabe un iframe), con enlace para abrirla en otra pestaña.
+- **Edit → Next problem (F8) / Previous problem (Mayús+F8):** errores y avisos de todos los archivos (`ui.diagnostics.live`), cambiando de archivo si hace falta; sin las faltas de ortografía ni las trazas (`info`).
+- **Outline flotante:** el salto a un título ya no anima el scroll de la vista previa (mismo cálculo que `scrollToOutlineEntry`, con `scrollTo(…, false)`).
+- **Resolución de la vista previa** (botón en la barra de la vista previa, a la derecha de «Show preview in popup»): Quality, Balanced, Speed y Draft = 100, 85, 65 y 50 % del `devicePixelRatio` (el controlador recibe un `window` con el valor escalado).
+- **Battery saver** (Off / On / When on battery, con su propia resolución; también en View): resolución propia (Speed por defecto); compila al dejar de escribir 1 s (`setMain(null)` antes de la edición y el main de nuevo al parar); no compila con la página oculta; apaga la precarga de páginas, la marca de párrafo, el resaltado de palabra y los corchetes de colores (en gris en los menús), sin tocar los ajustes guardados. «When on battery» usa `navigator.getBattery()`.
+- **Pause preview** (View y menú de resolución) y **Cancel** tras 3 s de compilador ocupado (`restartCore()` + pausa). En pausa, «Scroll preview to cursor position» usa el título de la sección (outline de la última compilación).
+- **Improve → Ignore warnings in packages:** filtra los avisos de paquetes de `ui.diagnostics.live` (envolviendo `ui.updateSlice`), así salen del panel y del indicador de su botón.
+- Versión 0.8.0 en `manifest.json`, `package.json` y `package-lock.json`.
+
+### Comprobaciones
+
+| Comprobación | Resultado |
+|---|---|
+| Check package updates sin el permiso: cetz 0.5.2 → 0.5.3 detectado, enlace a `CHANGES.md` de cetz encontrado en GitHub, «Update selected» | OK en typst.app con la extensión cargada |
+| Package versions (20 versiones de cetz) y Show changes 0.5.2 → 0.5.3 (descarga de dos archivos de `packages.typst.org`) | OK |
+| Go to definition: `portada` (proyecto, y «Open file» selecciona el nombre en `plantilla.typ`), `showybox` (paquete, `showy.typ:30`), `align` (documentación) | OK |
+| F8 / Mayús+F8 con un error en `main.typ` y un aviso en `plantilla.typ`: cambia de archivo, da la vuelta y muestra «Error 1 of 2» / «Warning 2 of 2» | OK |
+| Coloreado propio frente a `core.highlight` en `main.typ` (posiciones 0–516) | Idéntico, en Node |
+| Coloreado en el cuadro de diálogo y salto sin animación del outline | OK (comprobado por el usuario) |
+| Resolución, Battery saver (también «When on battery»), Pause preview, Cancel e Ignore warnings in packages | OK (comprobado por el usuario) |
+| Pausa, definición y coloreado con compiladores 0.14.2, 0.13.1, 0.12.0 y 0.11.1 (`core.reconfigure`, solo en la página) | OK; anteriores a 0.11 sin probar |
+| Hilos del compilador (16, 4, 1) en un documento de 150 páginas | Sin diferencias claras: no se toca |
+
 ## 0.7.0 — estado a 2026-12-13
 
 **Estado:** paquete preparado en local. **No enviado** a Chrome Web Store. Incluye los cambios de 0.6.0, que no llegó a enviarse.
