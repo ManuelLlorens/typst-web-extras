@@ -2,7 +2,7 @@
 
 ## 0.8.1 — estado a 2026-12-13
 
-**Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.1.zip`). Publicada en GitHub como release v0.8.1. **No enviada** a Chrome Web Store.
+**Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.1.zip`). Publicada en GitHub como release v0.8.1. **Enviada a revisión** en Chrome Web Store el 2026-12-13.
 
 | Dato | Valor |
 |---|---|
@@ -23,7 +23,7 @@
 |---|---|
 | Árbol de una plantilla de paquete con `[]`: la regla nueva lee todas las líneas | OK en Node |
 | `core.definition` de `#pregunta` en typst.app: archivo de un paquete local | OK |
-| Colores y entrada en gris con la extensión 0.8.1 cargada | **Pendiente** de confirmar |
+| Colores y entrada en gris con la extensión 0.8.1 cargada | OK (comprobado por el usuario) |
 | Sintaxis (`node --check`) | OK |
 
 ## 0.8.0 — estado a 2026-12-13
