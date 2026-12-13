@@ -134,7 +134,7 @@ let indexCache = null; // { at, byName: Map<name, entry[]> }
 async function loadIndex() {
   if (indexCache && Date.now() - indexCache.at < INDEX_TTL_MS) return indexCache.byName;
   const res = await fetch(INDEX_URL, { cache: "no-cache" });
-  if (!res.ok) throw new Error(`no se pudo descargar el índice de paquetes (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(`could not download the package index (HTTP ${res.status})`);
   const list = await res.json();
   const byName = new Map();
   for (const p of list) {
@@ -209,7 +209,7 @@ async function changelogLink(entry) {
  * @returns {Promise<object[]>} one report row per input package
  */
 async function checkPackages({ packages }) {
-  if (!Array.isArray(packages)) throw new Error("lista de paquetes no válida");
+  if (!Array.isArray(packages)) throw new Error("invalid package list");
   const byName = await loadIndex();
   return Promise.all(
     packages.map(async ({ name, version }) => {
@@ -233,7 +233,18 @@ async function checkPackages({ packages }) {
   );
 }
 
-const handlers = { format, checkPackages };
+/** Every published version of a @preview package: {version, updatedAt, compiler}[]. */
+async function packageVersions({ name }) {
+  if (typeof name !== "string" || !/^[a-z0-9][a-z0-9_-]*$/.test(name)) throw new Error("invalid package name");
+  const byName = await loadIndex();
+  return (byName.get(name) ?? []).map(({ version, updatedAt, compiler }) => ({
+    version,
+    updatedAt: updatedAt ?? null,
+    compiler: compiler ?? null,
+  }));
+}
+
+const handlers = { format, checkPackages, packageVersions };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   const handler = msg && handlers[msg.op];

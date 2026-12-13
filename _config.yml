@@ -1,0 +1,22 @@
+# GitHub Pages (Jekyll): publishes only README.md (home) and PRIVACY.md (/privacy/).
+title: Typst Web Extras
+description: Extras for the Typst web editor (Chrome extension)
+theme: jekyll-theme-primer
+defaults:
+  - scope:
+      path: "PRIVACY.md"
+    values:
+      permalink: /privacy/
+      title: Privacy policy
+exclude:
+  - src/
+  - vendor/
+  - scripts/
+  - store/
+  - docs/
+  - icons/
+  - dist/
+  - node_modules/
+  - manifest.json
+  - package.json
+  - package-lock.json
