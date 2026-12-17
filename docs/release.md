@@ -2,7 +2,7 @@
 
 ## 0.8.2 — estado a 2026-12-17
 
-**Estado:** paquete preparado en local (`dist/typst-web-extras-0.8.2.zip`). **No enviado** a Chrome Web Store; la 0.8.1 sigue en revisión.
+**Estado:** paquete preparado en local (`dist/typst-web-extras-0.8.2.zip`). **Enviado a revisión** en Chrome Web Store; la 0.8.1 ya está publicada.
 
 | Dato | Valor |
 |---|---|
@@ -29,7 +29,7 @@
 
 ## 0.8.1 — estado a 2026-12-13
 
-**Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.1.zip`). Publicada en GitHub como release v0.8.1. **Enviada a revisión** en Chrome Web Store el 2026-12-13.
+**Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.1.zip`). Publicada en GitHub como release v0.8.1. **Publicada** en Chrome Web Store.
 
 | Dato | Valor |
 |---|---|
