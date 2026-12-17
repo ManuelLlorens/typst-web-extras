@@ -1,6 +1,6 @@
 # Política de privacidad — Typst Web Extras
 
-_Última actualización: 13 de diciembre de 2026 (versión 0.8.1)_
+_Última actualización: 13 de diciembre de 2026 (versión 0.8.2)_
 
 Typst Web Extras es una extensión de Chrome que añade funciones al editor web de Typst (<https://typst.app>). No es un producto oficial de Typst ni está afiliada a Typst GmbH. Su código es abierto: <https://github.com/ManuelLlorens/typst-web-extras>.
 
@@ -46,7 +46,7 @@ Esta política se publica en <https://manuelllorens.github.io/typst-web-extras/p
 
 # Privacy policy — Typst Web Extras (English)
 
-_Last updated: 13 December 2026 (version 0.8.1)_
+_Last updated: 13 December 2026 (version 0.8.2)_
 
 Typst Web Extras is a Chrome extension that adds features to the Typst web editor (<https://typst.app>). It is not an official Typst product and is not affiliated with Typst GmbH. Its source code is open: <https://github.com/ManuelLlorens/typst-web-extras>.
 

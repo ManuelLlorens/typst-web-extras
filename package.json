@@ -1,6 +1,6 @@
 {
   "name": "typst-web-extras",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "Chrome extension that adds extra features to the Typst web app",
   "type": "module",

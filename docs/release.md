@@ -1,5 +1,32 @@
 # Publicación — Typst Web Extras
 
+## 0.8.2 — estado a 2026-12-17
+
+**Estado:** paquete preparado en local (`dist/typst-web-extras-0.8.2.zip`). **No enviado** a Chrome Web Store; la 0.8.1 sigue en revisión.
+
+| Dato | Valor |
+|---|---|
+| Versión | 0.8.2 (manifest, package.json y package-lock.json) |
+| Comando | `npm run zip` |
+| ZIP | `dist/typst-web-extras-0.8.2.zip` (323 KB) |
+| SHA-256 | `397d0c64c7a8d7742e3537dd2171a208cd4c3eaa4f963f8e9ce2b89f8edbf240` |
+| Permisos | Sin cambios respecto a 0.8.1 |
+
+### Cambios
+
+- **Autocompletado, Go to definition y tooltips con Battery saver y con la vista previa en pausa.** El compilador los rechaza sin archivo principal («no main file was set»), y la pausa y Battery saver se lo quitaban. Ahora se le deja un archivo principal vacío (`__typstext-idle.typ`, creado solo en el worker con `core.create` + `setMain`), y se descartan sus `pages`, `outline` y `diagnostics` (envolviendo `handler.notify`). No existe ninguna llamada «compilar» que interceptar. Si el archivo vacío desaparece, se recrea y se repite la petición una vez; si no se puede crear, queda el comportamiento anterior.
+- Go to definition ya no se pone en gris con la vista previa en pausa.
+
+### Comprobaciones
+
+| Comprobación | Resultado |
+|---|---|
+| `autocomplete` sin archivo principal | Rechazado: «no main file was set» |
+| Con el archivo vacío: `autocomplete` (5576 sugerencias en un `#import "@preview/c`) y `definition` (`#showybox` → `showy.typ:654`) | OK en typst.app |
+| Canvas de la vista previa antes, durante y después del archivo vacío | Sin cambios (medido en píxeles) |
+| Autocompletado, definición, vista previa y problemas con la extensión 0.8.2 cargada, con Battery saver y en pausa | OK (comprobado por el usuario) |
+| Sintaxis (`node --check`) | OK |
+
 ## 0.8.1 — estado a 2026-12-13
 
 **Estado:** paquete listo para la tienda (`dist/typst-web-extras-0.8.1.zip`). Publicada en GitHub como release v0.8.1. **Enviada a revisión** en Chrome Web Store el 2026-12-13.

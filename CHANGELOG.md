@@ -2,6 +2,13 @@
 
 All notable changes to Typst Web Extras. Dates are those of each version's release build.
 
+## [0.8.2] — 2026-12-17
+
+### Fixed
+
+- **Autocomplete** (package imports included), **Go to definition** and tooltips work while Battery saver waits for you to stop typing and while the preview is paused. Typst's compiler refuses them without a main file, so it is now given an empty one of its own (only inside the compiler, your project is not touched) instead of none; its results are dropped, so the preview and the problems keep what the document last gave.
+- **Go to definition** is no longer greyed out while the preview is paused.
+
 ## [0.8.1] — 2026-12-13
 
 ### Fixed
@@ -116,6 +123,7 @@ All notable changes to Typst Web Extras. Dates are those of each version's relea
 - **Upload folder or ZIP to the project root**, with a safety copy.
 - **View → Compact layout.**
 
+[0.8.2]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.8.2
 [0.8.1]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.8.0
 [0.7.0]: https://github.com/ManuelLlorens/typst-web-extras/releases/tag/v0.7.0
