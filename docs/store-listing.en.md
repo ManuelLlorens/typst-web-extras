@@ -1,4 +1,4 @@
-# Chrome Web Store listing — Typst Web Extras 0.8.1 (English)
+# Chrome Web Store listing — Typst Web Extras 0.8.2 (English)
 
 Copy-ready text for the developer dashboard (<https://chrome.google.com/webstore/devconsole>). Requirements checked on developer.chrome.com on 2026-12-09. Spanish version: [`store-listing.md`](store-listing.md).
 
@@ -6,7 +6,7 @@ Copy-ready text for the developer dashboard (<https://chrome.google.com/webstore
 
 ## "Package" tab
 
-- ZIP: `dist/typst-web-extras-0.8.1.zip` (`npm run zip`).
+- ZIP: `dist/typst-web-extras-0.8.2.zip` (`npm run zip`).
 - Name, version, icons and summary come from `manifest.json` and cannot be edited in the dashboard.
 
 ## "Store listing" tab

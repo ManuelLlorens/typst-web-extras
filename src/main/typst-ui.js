@@ -3486,11 +3486,17 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
   //    0.5×: below that the gain is small, the fixed cost of a page remains);
   //  - the extension's own work (page pre-loading, cursor paragraph, some editor
   //    extras), off in Battery saver;
-  //  - compiling at all: core.setMain(null) leaves the compiler without a main
-  //    file, so edits still reach it (it stays in step) but nothing compiles,
-  //    and the preview keeps its last pages. A running compilation cannot be
-  //    stopped: Cancel restarts the compiler (restartCore(): new workers) while
-  //    paused, so the new one does not start again on the same text.
+  //  - compiling at all: there is no compile call to intercept (the worker
+  //    compiles on its own when an edit or setMain arrives), so the compiler is
+  //    given an empty main file of its own (holdMain: core.create + setMain,
+  //    only in the worker, the project is not touched). Edits still reach it
+  //    (it stays in step), nothing of the document is compiled, and
+  //    autocomplete, definition and tooltips keep working: without a main file
+  //    the compiler rejects them ("no main file was set"). The empty file's own
+  //    results (pages, outline, diagnostics) are dropped, so the preview and the
+  //    problems keep what the document last gave. A running compilation cannot
+  //    be stopped: Cancel restarts the compiler (restartCore(): new workers)
+  //    while paused, so the new one does not start again on the same text.
   // The number of threads (navigator.hardwareConcurrency) barely changed the
   // compile times when measured, so it is left alone.
 
@@ -3728,12 +3734,16 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
   const COMPILE_HOOK = Symbol("typstext-compile");
   const ORIGINAL_SET_MAIN = Symbol("typstext-set-main"); // the app's setMain, under our hook
   const LONG_COMPILE_MS = 3000;
+  const IDLE_MAIN = "__typstext-idle.typ"; // the empty main file, only in the compiler's worker
+  const NOTIFY_HOOK = Symbol("typstext-notify");
+  const MUTED_RESULTS = new Set(["pages", "outline", "diagnostics"]);
   const compileWatch = {
     core: null,
     paused: false, // Pause preview, or after Cancel: until Resume
     hidden: false, // Battery saver, while the page is not visible
     typing: false, // Battery saver, until the edits stop for TYPING_DELAY_MS
-    released: false, // what the compiler was last told: no main file
+    released: false, // what the compiler was last told: the empty main file
+    mute: false, // dropping the results of the empty main file
     busySince: 0,
     box: null,
     cancelling: false,
@@ -3762,6 +3772,24 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     return entries.length || samePath(path, previewedPath(editorCtx()) ?? "") ? [{ kind: "paged", index: 0, x: 0, y: 0 }] : [];
   }
 
+  /**
+   * Gives the compiler its empty main file (created in its worker: edits still
+   * reach it, nothing is compiled). If that fails, no main file at all.
+   */
+  async function holdMain(core, setMain) {
+    try {
+      await core.create(IDLE_MAIN, "text/vnd.typst", "");
+      const result = await setMain.call(core, IDLE_MAIN, true);
+      if (compileWatch.core === core && compileWatch.released) {
+        compileWatch.mute = true; // until its results have come (or 2 s)
+        setTimeout(() => (compileWatch.mute = false), 2000);
+      }
+      return result;
+    } catch {
+      return setMain.call(core, null, true);
+    }
+  }
+
   /** The compiler of the open project, hooked so that pausing holds its main file. */
   function watchedCompiler() {
     const ctx = editorCtx();
@@ -3769,7 +3797,7 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     if (!core || typeof core.setMain !== "function" || typeof core.onStatus !== "function") return null;
     if (compileWatch.core !== core) {
       // Another project (or the first one): not paused, nothing running.
-      Object.assign(compileWatch, { core, paused: false, typing: false, released: false, busySince: 0, cancelling: false, outline: [] });
+      Object.assign(compileWatch, { core, paused: false, typing: false, released: false, mute: false, busySince: 0, cancelling: false, outline: [] });
     }
     if (!core[COMPILE_HOOK]) {
       core[COMPILE_HOOK] = true;
@@ -3778,9 +3806,10 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
         // While held, the app's choice (a restart, another file) waits for the release.
         if (holding() && compileWatch.core === this) {
           compileWatch.released = true;
-          return setMain.call(this, null, true);
+          return holdMain(this, setMain);
         }
         compileWatch.released = false;
+        compileWatch.mute = false;
         return setMain.call(this, path, ...rest);
       };
       core[ORIGINAL_SET_MAIN] = setMain;
@@ -3801,6 +3830,21 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
           return edit.apply(this, args);
         };
       }
+      // Without any main file the compiler rejects completions ("no main file
+      // was set"): if the empty one is gone, it is put back and asked again.
+      for (const name of ["autocomplete", "definition", "tooltip"]) {
+        const ask = core[name];
+        if (typeof ask !== "function") continue;
+        core[name] = async function (...args) {
+          try {
+            return await ask.apply(this, args);
+          } catch (e) {
+            if (!(compileWatch.core === this && compileWatch.released && /no main file/i.test(String(e?.message ?? e)))) throw e;
+            await holdMain(this, this[ORIGINAL_SET_MAIN]);
+            return ask.apply(this, args);
+          }
+        };
+      }
       // The headings of the last compilation before a pause.
       core.onOutline?.((e) => {
         if (compileWatch.core === core && !compileWatch.released && Array.isArray(e?.entries)) compileWatch.outline = e.entries;
@@ -3811,6 +3855,19 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
         if (s?.status === "busy") compileWatch.busySince ||= performance.now();
         else if (s?.status === "idle") compileWatch.busySince = 0;
       });
+    }
+    // The empty main file's results are not the document's: dropped.
+    const handler = core.handler;
+    if (handler && typeof handler.notify === "function" && !handler[NOTIFY_HOOK]) {
+      handler[NOTIFY_HOOK] = true;
+      const notify = handler.notify;
+      handler.notify = function (name, ...rest) {
+        if (compileWatch.core === core && compileWatch.mute && MUTED_RESULTS.has(name)) {
+          if (name === "diagnostics") compileWatch.mute = false; // the last one of a compilation
+          return undefined;
+        }
+        return notify.call(this, name, ...rest);
+      };
     }
     return { ctx, core };
   }
@@ -3835,13 +3892,13 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     const setMain = w.core[ORIGINAL_SET_MAIN];
     if (want) {
       compileWatch.released = true;
-      setMain.call(w.core, null, true).catch?.(() => {});
-    } else {
-      const path = previewedPath(w.ctx);
-      if (!path) return;
-      compileWatch.released = false;
-      setMain.call(w.core, path).catch?.(() => {});
+      return holdMain(w.core, setMain).catch(() => {});
     }
+    const path = previewedPath(w.ctx);
+    if (!path) return;
+    compileWatch.released = false;
+    compileWatch.mute = false;
+    return setMain.call(w.core, path).catch?.(() => {});
   }
 
   let typingTimer = 0;
@@ -5807,13 +5864,7 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     return [
       ...specific,
       named && { separator: true },
-      named && {
-        label: "Go to definition",
-        hint: compileWatch.paused ? "Not while the preview is paused: Typst's compiler answers it. Resume the preview to use it." : `Shows where ${named.name} is defined, without leaving this file`,
-        disabled: compileWatch.paused,
-        keepFocus: true,
-        run: () => goToDefinition(view, pos),
-      },
+      named && { label: "Go to definition", hint: `Shows where ${named.name} is defined, without leaving this file`, keepFocus: true, run: () => goToDefinition(view, pos) },
       { separator: true },
       { label: "Cut", keybind: `${MOD_KEY}-X`, disabled: ro || empty, run: () => clipboardAction(view, "cut") },
       { label: "Copy", keybind: `${MOD_KEY}-C`, disabled: empty, run: () => clipboardAction(view, "copy") },
@@ -5937,7 +5988,6 @@ html[data-theme="dark"] .${ATTR}-b2, html[data-theme="dark"] .${ATTR}-b2 * { col
     const word = identifierAt(view.state, pos);
     if (typeof core?.definition !== "function" || !path) return toast("Go to definition is not available here.", "error");
     if (!word) return toast("Put the cursor on a name.", "info");
-    if (compileWatch.paused) return toast("Go to definition needs the preview: resume it first.", "info");
     let def = null;
     try {
       def = await core.definition(path, word.from, 1);
